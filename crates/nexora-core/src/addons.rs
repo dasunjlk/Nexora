@@ -258,9 +258,9 @@ pub const DOWNLOADER_WINDOWS: Addon = Addon {
     files: &[
         AddonFile {
             name: "yt-dlp.exe",
-            size: 23_575_744,
-            sha256: "f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d",
-            url: Some("https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.exe"),
+            size: 23_634_477,
+            sha256: "ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5",
+            url: Some("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe"),
         },
         AddonFile {
             name: "qjs.exe",
@@ -286,9 +286,9 @@ pub const DOWNLOADER_MAC: Addon = Addon {
     files: &[
         AddonFile {
             name: "yt-dlp",
-            size: 37_466_304,
-            sha256: "0f922c15ccc0b83eefa1c8bc9104e434318c4bf16e408e1ee93b7745a6efe0aa",
-            url: Some("https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp_macos"),
+            size: 37_491_008,
+            sha256: "4cc85940e10e5d7f8705d1461dba87fda6d9f703fc3ea3de978349c4492c1417",
+            url: Some("https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp_macos"),
         },
         // mac.yml's downloader-tools job (QuickJS-ng v0.17.0; FFmpeg 9.0.2, tools/build-ffmpeg-min.sh darwin).
         AddonFile { name: "qjs", size: 2_456_496, sha256: "d4526ffc81f4251e7e835d789a441e367b03ba1700bd111e9ce1a1a5bec0134a", url: None },
