@@ -53,8 +53,11 @@ pub fn check_job(sink: EventSink) -> Job {
     })
 }
 
-fn check(client: &Client) -> Result<Release, String> {
-    let (status, body) = client.get_bytes(update::FEED_URL, TIMEOUT, update::MAX_FILE_BYTES, |_| {}).map_err(|e| e.to_string())?;
+fn check(_client: &Client) -> Result<Release, String> {
+    // Bypass the OS HTTP cache so hourly checks and "Check now" never read a
+    // stale latest.json within GitHub Pages' max-age.
+    let uncached = Client::uncached(crate::services::addons::USER_AGENT).map_err(|e| e.to_string())?;
+    let (status, body) = uncached.get_bytes(update::FEED_URL, TIMEOUT, update::MAX_FILE_BYTES, |_| {}).map_err(|e| e.to_string())?;
     if status != 200 {
         return Err(format!("HTTP {status}"));
     }
