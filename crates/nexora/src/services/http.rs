@@ -157,7 +157,9 @@ impl Client {
         let http = (|| {
             let filter = HttpBaseProtocolFilter::new()?;
             let cache = filter.CacheControl()?;
-            cache.SetReadBehavior(HttpCacheReadBehavior::MostRecent)?;
+            // NoCache came with Windows 10 1607; before it, MostRecent still
+            // asks the server every time.
+            cache.SetReadBehavior(HttpCacheReadBehavior::NoCache).or_else(|_| cache.SetReadBehavior(HttpCacheReadBehavior::MostRecent))?;
             cache.SetWriteBehavior(HttpCacheWriteBehavior::NoCache)?;
             HttpClient::Create(&filter)
         })()
