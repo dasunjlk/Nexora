@@ -1566,6 +1566,7 @@ impl App {
     /// Close it: the window, its renderer and its pixels go.
     fn close_settings_window(&mut self) {
         if self.settings_win.take().is_some() {
+            self.st.update.said = None;
             pinfo!("settings window: closed");
         }
     }
