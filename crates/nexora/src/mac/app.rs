@@ -1255,6 +1255,7 @@ impl App {
     /// The Settings window closed: its content and renderer go.
     fn settings_closed(&mut self) {
         if self.settings_ui.take().is_some() {
+            self.st.update.said = None;
             pinfo!("settings window: closed");
         }
     }
