@@ -1,30 +1,44 @@
 {
   "repo": "dasunjlk/Nexora",
-  "checked_at": "2026-12-19T02:40:30Z",
+  "checked_at": "2026-12-19T08:36:27Z",
   "since": "2026-11-18",
-  "downloads": 50,
-  "github_count": 50,
+  "downloads": 64,
+  "github_count": 64,
   "ci_count": 0,
-  "last_7_days": 12,
+  "last_7_days": 26,
   "latest": {
-    "release": "v0.1.2",
-    "downloads": 3
+    "release": "v0.1.3",
+    "downloads": 4
   },
   "stars": 0,
   "forks": 0,
   "watchers": 0,
   "releases": [
     {
+      "release": "v0.1.3",
+      "published": "2026-12-19T08:13:40Z",
+      "downloads": 4,
+      "github_count": 4,
+      "ci_count": 0,
+      "files": {
+        "Nexora-0.1.3-mac.dmg": 0,
+        "Nexora-0.1.3-portable.zip": 1,
+        "Nexora-Mac.dmg": 1,
+        "Nexora-Setup-0.1.3.exe": 2,
+        "Nexora-Setup.exe": 0
+      }
+    },
+    {
       "release": "v0.1.2",
       "published": "2026-12-18T05:43:54Z",
-      "downloads": 3,
-      "github_count": 3,
+      "downloads": 13,
+      "github_count": 13,
       "ci_count": 0,
       "files": {
         "Nexora-0.1.2-mac.dmg": 0,
         "Nexora-0.1.2-portable.zip": 1,
         "Nexora-Mac.dmg": 1,
-        "Nexora-Setup-0.1.2.exe": 0,
+        "Nexora-Setup-0.1.2.exe": 10,
         "Nexora-Setup.exe": 1
       }
     },
@@ -178,7 +192,7 @@
     },
     {
       "date": "2026-12-19",
-      "downloads": 0
+      "downloads": 14
     }
   ]
 }
