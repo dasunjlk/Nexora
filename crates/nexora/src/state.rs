@@ -337,6 +337,8 @@ pub struct PageUiState {
     pub lyric_track: String,
     /// Volume HUD bar position, gliding toward the real level.
     pub hud_level: f32,
+    /// Monotonic time when the current HUD pop-up started (for intro motion).
+    pub hud_started: f64,
     /// Collapsed media pill shows the track title until this mono time.
     pub peek_until: f64,
     /// Header tab under the pointer and since when (for hover labels).
@@ -1220,6 +1222,7 @@ impl AppState {
     }
 
     pub fn show_hud(&mut self, kind: HudKind, secs: f64) {
+        self.ui.hud_started = self.now;
         self.hud = Some(Hud { kind, until: self.now + secs });
     }
 
