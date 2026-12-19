@@ -3551,6 +3551,47 @@ impl App {
         if self.st.show_usage_notice(free && !peeks, self.expanded && self.st.page == PageKind::Ai) {
             self.request_frame();
         }
+        // Scheduled task reminders: only fire when awake and unlocked;
+        // completed tasks and already-past tasks are skipped by should_notify.
+        if !self.locked && !self.display_off {
+            let l = &self.st.local;
+            let offset_s = if (1..=12).contains(&l.month) && l.day >= 1 {
+                let local_s = nexora_core::datetime::days_from_civil(l.year, l.month, l.day) * 86_400
+                    + i64::from(l.hour) * 3600
+                    + i64::from(l.minute) * 60
+                    + i64::from(l.second);
+                local_s - self.st.unix
+            } else {
+                0
+            };
+            let due_task = self
+                .st
+                .store
+                .tasks
+                .tasks
+                .iter()
+                .find(|t| nexora_core::todo::TaskList::should_notify(t, self.st.unix, offset_s))
+                .map(|t| (t.id, t.text.clone(), t.start_min));
+            if let Some((id, text, start_min)) = due_task {
+                self.st.store.tasks.mark_notified(id);
+                let sub = match start_min {
+                    Some(m) => {
+                        let h24 = (m / 60) % 24;
+                        let mm = m % 60;
+                        if self.st.settings.use_24h {
+                            format!("Due at {h24:02}:{mm:02}")
+                        } else {
+                            let (h12, ap) = if h24 == 0 { (12, "AM") } else if h24 < 12 { (h24, "AM") } else if h24 == 12 { (12, "PM") } else { (h24 - 12, "PM") };
+                            format!("Due at {h12}:{mm:02} {ap}")
+                        }
+                    }
+                    None => "Task reminder".to_string(),
+                };
+                self.st.notify(Icon::Bell, self.st.accent, text, sub, 6.0, Some(NoticeAction::OpenPage(PageKind::Today)));
+                self.st.cmd(Command::SaveStore);
+                self.request_frame();
+            }
+        }
         if let Some(ended) = self.st.pomodoro.tick(now) {
             pages::focus::on_phase_ended(&mut self.st, ended);
         }
