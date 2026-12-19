@@ -167,18 +167,272 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
     let right = Rect::new(x, area.y, (area.right() - x).max(0.0), area.h);
     let left = Rect::new(area.x, area.y, GRID_W, area.h);
     let side = side(st);
-    if side == Side::Day {
+    let today = if valid_date(&st.local) { days_from_civil(st.local.year, st.local.month, st.local.day) } else { 0 };
+    if side == Side::Day && !st.ui.today_adding {
         draw_days(ui, st, left, right, compact);
         return;
     }
     if !compact {
-        draw_weeks_grid(ui, st, left, None, None);
+        let pick = st.ui.today_pick.or(Some(today));
+        if let Some(day) = draw_weeks_grid(ui, st, left, None, pick) {
+            st.ui.today_pick = Some(day);
+        }
     }
-    // The bottom-right tile (or the card) shares the Pill card's corner.
     let card = super::card::pill_card(st, area);
     match side {
-        Side::Card(ask) => draw_ask(ui, st, right, card, ask),
-        _ => draw_tiles(ui, st, right, card),
+        Side::Tiles if !st.ui.today_adding => draw_tiles(ui, st, right, card),
+        _ => draw_tasks_panel(ui, st, right, card, side, today),
+    }
+}
+
+/// Shift `(year, month)` by `delta` months (1-based month).
+fn shift_month(year: i32, month: u8, delta: i32) -> (i32, u8) {
+    let total = year * 12 + (month as i32 - 1) + delta;
+    let ny = total.div_euclid(12);
+    let nm = (total.rem_euclid(12) + 1) as u8;
+    (ny, nm)
+}
+
+/// Format minutes since midnight as `HH:MM`.
+fn fmt_min(min: u16) -> String {
+    let m = min.min(1439);
+    format!("{:02}:{:02}", m / 60, m % 60)
+}
+
+/// Cycle the reminder offset pill: None -> 10m -> 30m -> 60m -> None.
+fn next_notify(cur: Option<u16>) -> Option<u16> {
+    match cur {
+        None => Some(10),
+        Some(10) => Some(30),
+        Some(30) => Some(60),
+        _ => None,
+    }
+}
+
+fn notify_label(cur: Option<u16>) -> &'static str {
+    match cur {
+        None => "No alert",
+        Some(10) => "10m",
+        Some(30) => "30m",
+        Some(60) => "1h",
+        Some(_) => "Alert",
+    }
+}
+
+/// Right-side Events + Tasks panel with the top '+' add-task button,
+/// inline task composer (date, start/end time, reminder), and a clean
+/// "Sign in with Google Calendar" option for users who aren't connected yet.
+fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect, f32)>, side: Side, today: i64) {
+    if r.w < 120.0 {
+        return;
+    }
+    super::card::fill_box(ui, card, r, TILE_RADIUS, palette::SURFACE);
+    let inner = r.inset(12.0, 10.0);
+    let selected_day = st.ui.today_pick.unwrap_or(today);
+
+    // Header: selected date label + '+' add task button at the top right.
+    let head_h = 22.0;
+    let plus_r = Rect::new(inner.right() - head_h, inner.y, head_h, head_h);
+    let icon = if st.ui.today_adding { Icon::Close } else { Icon::Plus };
+    if ui.icon_button(wid("today.add_task"), plus_r, icon, if st.ui.today_adding { palette::TEXT_DIM } else { st.accent }, 15.0).clicked {
+        st.ui.today_adding = !st.ui.today_adding;
+        if st.ui.today_adding {
+            st.ui.today_draft_day = Some(selected_day);
+            if st.ui.today_draft_start == 0 && st.ui.today_draft_end == 0 {
+                st.ui.today_draft_start = 9 * 60;
+                st.ui.today_draft_end = 10 * 60;
+            }
+            if st.ui.today_draft_notify.is_none() {
+                st.ui.today_draft_notify = Some(30);
+            }
+        }
+    }
+
+    let (_, mon, d) = civil_from_days(selected_day);
+    let day_title = if selected_day == today {
+        "Today".to_string()
+    } else if selected_day == today + 1 {
+        "Tomorrow".to_string()
+    } else {
+        let wd = WEEKDAY_SHORT[weekday_from_days(selected_day) as usize % 7];
+        format!("{wd} {d} {}", MONTH_SHORT[(mon.clamp(1, 12) - 1) as usize])
+    };
+    ui.c.text(&day_title, Rect::new(inner.x, inner.y, (plus_r.x - inner.x - 6.0).max(0.0), head_h), &TextStyle::headline().weight(Weight::Semibold));
+
+    let mut y = inner.y + head_h + 6.0;
+
+    // Inline task creator when '+' is clicked.
+    if st.ui.today_adding {
+        let input_r = Rect::new(inner.x, y, inner.w, 28.0);
+        let resp = ui.text_input_row(
+            wid("today.task_input"),
+            input_r,
+            &mut st.ui.task_input,
+            "New task title…",
+            nexora_core::todo::MAX_TASK_LEN,
+            st.accent,
+            Some(Icon::Plus),
+        );
+        y += 34.0;
+
+        let draft_day = st.ui.today_draft_day.unwrap_or(selected_day);
+        let (_, dm, dd) = civil_from_days(draft_day);
+        let date_str = format!("{dd} {}", MONTH_SHORT[(dm.clamp(1, 12) - 1) as usize]);
+        let pill_h = 22.0;
+        let small_st = TextStyle::caption().color(palette::TEXT_DIM).center();
+
+        // Row 1: Date | Start | End
+        let col_w = (inner.w - 8.0) / 3.0;
+        let d_rect = Rect::new(inner.x, y, col_w, pill_h);
+        ui.c.fill_rrect(d_rect, 6.0, Color::white(0.07));
+        if ui.button(wid("today.draft_day_prev"), Rect::new(d_rect.x, d_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_day = Some(draft_day - 1);
+        }
+        if ui.button(wid("today.draft_day_next"), Rect::new(d_rect.right() - 18.0, d_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_day = Some(draft_day + 1);
+        }
+        ui.c.text(&format!("< {date_str} >"), d_rect, &small_st);
+
+        let s_rect = Rect::new(d_rect.right() + 4.0, y, col_w, pill_h);
+        ui.c.fill_rrect(s_rect, 6.0, Color::white(0.07));
+        if ui.button(wid("today.draft_start_prev"), Rect::new(s_rect.x, s_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_start = st.ui.today_draft_start.saturating_sub(30);
+        }
+        if ui.button(wid("today.draft_start_next"), Rect::new(s_rect.right() - 18.0, s_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_start = (st.ui.today_draft_start + 30).min(23 * 60 + 30);
+            if st.ui.today_draft_end < st.ui.today_draft_start {
+                st.ui.today_draft_end = (st.ui.today_draft_start + 60).min(23 * 60 + 59);
+            }
+        }
+        ui.c.text(&fmt_min(st.ui.today_draft_start), s_rect, &small_st);
+
+        let e_rect = Rect::new(s_rect.right() + 4.0, y, col_w, pill_h);
+        ui.c.fill_rrect(e_rect, 6.0, Color::white(0.07));
+        if ui.button(wid("today.draft_end_prev"), Rect::new(e_rect.x, e_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_end = st.ui.today_draft_end.saturating_sub(30).max(st.ui.today_draft_start);
+        }
+        if ui.button(wid("today.draft_end_next"), Rect::new(e_rect.right() - 18.0, e_rect.y, 18.0, pill_h)).clicked {
+            st.ui.today_draft_end = (st.ui.today_draft_end + 30).min(23 * 60 + 59);
+        }
+        ui.c.text(&fmt_min(st.ui.today_draft_end), e_rect, &small_st);
+        y += pill_h + 6.0;
+
+        // Row 2: Notification offset pill | Save
+        let n_lbl = notify_label(st.ui.today_draft_notify);
+        let nw = ui.pill_width(n_lbl, true, true).min(inner.w * 0.45);
+        if ui.pill(wid("today.draft_notify"), Rect::new(inner.x, y, nw, PILL_SMALL), n_lbl, Some(Icon::Bell), PillStyle::Utility).clicked {
+            st.ui.today_draft_notify = next_notify(st.ui.today_draft_notify);
+        }
+        let save_w = ui.pill_width("Save", false, true);
+        let save_r = Rect::new(inner.right() - save_w, y, save_w, PILL_SMALL);
+        let save_clicked = ui.pill(wid("today.draft_save"), save_r, "Save", None, PillStyle::Primary(st.accent)).clicked;
+        if resp.submitted || save_clicked {
+            let text = st.ui.task_input.trim().to_string();
+            if st
+                .store
+                .tasks
+                .add_scheduled(
+                    &text,
+                    st.unix,
+                    Some(draft_day),
+                    Some(st.ui.today_draft_start),
+                    Some(st.ui.today_draft_end),
+                    st.ui.today_draft_notify,
+                )
+                .is_some()
+            {
+                st.ui.task_input.clear();
+                st.ui.today_adding = false;
+                st.ui.today_pick = Some(draft_day);
+                st.cmd(Command::SaveStore);
+            }
+        }
+        return;
+    }
+
+    // Standard Google Calendar sign-in option for users not connected yet.
+    if matches!(side, Side::Card(Ask::SignIn | Ask::Code | Ask::NoApps)) {
+        let (lbl, action) = match side {
+            Side::Card(Ask::SignIn) => ("Sign in with Google Calendar", 0),
+            Side::Card(Ask::Code) => ("Finish Google Calendar sign-in", 1),
+            _ => ("Enable Google Calendar", 2),
+        };
+        let bw = ui.pill_width(lbl, true, true).min(inner.w);
+        let btn = Rect::new(inner.x, y, bw, PILL_SMALL);
+        if ui.pill(wid("today.gcal_signin"), btn, lbl, Some(Icon::Calendar), PillStyle::Utility).clicked {
+            match action {
+                0 => {
+                    st.nexora.from_today = true;
+                    st.cmd(Command::Nexora(NexoraCmd::SignIn));
+                }
+                1 => st.cmd(Command::SetPage(PageKind::Nexora)),
+                _ => st.cmd(Command::OpenUrl(apps_url(Some(Mark::Calendar)))),
+            }
+        }
+        y += PILL_SMALL + 8.0;
+    }
+
+    // Tasks for the selected day, ordered by due time (open first).
+    let list: Vec<(u64, String, bool, Option<u16>, Option<u16>, Option<u16>)> = st
+        .store
+        .tasks
+        .for_day(selected_day, today)
+        .into_iter()
+        .map(|t| (t.id, t.text.clone(), t.done, t.start_min, t.end_min, t.notify_before_min))
+        .collect();
+
+    if list.is_empty() {
+        let empty_r = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(0.0));
+        ui.c.text(
+            "No tasks for this day. Click + to add one.",
+            empty_r,
+            &TextStyle::footnote().color(palette::TEXT_FAINT).wrap().center(),
+        );
+        return;
+    }
+
+    let row_h = 26.0;
+    for (id, text, done, start_min, end_min, notify) in list {
+        if y + row_h > inner.bottom() + 1.0 {
+            break;
+        }
+        let row = Rect::new(inner.x, y, inner.w, row_h);
+        let check_r = Rect::new(row.x, row.y + 3.0, 20.0, 20.0);
+        let cc = check_r.center();
+        if ui.button(wid_n("today.task_toggle", id), check_r).clicked {
+            st.store.tasks.toggle(id, st.unix);
+            st.cmd(Command::SaveStore);
+        }
+        if done {
+            ui.c.fill_circle(cc, 7.0, st.accent);
+            ui.c.icon(Icon::Check, Rect::from_center(cc, 10.0, 10.0), ink_on(st.accent));
+        } else {
+            ui.c.stroke_circle(cc, 7.0, Color::white(0.35), 1.4);
+        }
+
+        // Optional time / reminder badge on the right.
+        let mut text_right = row.right();
+        if let Some(s) = start_min {
+            let time_s = match end_min {
+                Some(e) if e > s => format!("{}–{}", fmt_min(s), fmt_min(e)),
+                _ => fmt_min(s),
+            };
+            let badge = if notify.is_some() { format!("🔔 {time_s}") } else { time_s };
+            let ts = TextStyle::caption().color(palette::TEXT_FAINT).tabular().right();
+            let tw = ui.c.measure(&badge, &ts, 120.0).0.ceil();
+            ui.c.text(&badge, Rect::new(row.right() - tw - 2.0, row.y, tw + 2.0, row_h), &ts);
+            text_right = row.right() - tw - 8.0;
+        }
+
+        let tx = row.x + 26.0;
+        let tw = (text_right - tx).max(0.0);
+        let ts = if done {
+            TextStyle::footnote().color(palette::TEXT_FAINT)
+        } else {
+            TextStyle::footnote().color(palette::TEXT)
+        };
+        ui.c.text(&text, Rect::new(tx, row.y, tw, row_h), &ts);
+        y += row_h;
     }
 }
 
@@ -250,27 +504,56 @@ fn draw_ask(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect, f32)>, 
 /// Monday: today filled, a dot under each date for what's on it, and the date
 /// at the top of the list ringed. With the days, a date from today to the last
 /// one the answer speaks for can be clicked: returns the one clicked.
-fn draw_weeks_grid(ui: &mut Ui, st: &AppState, r: Rect, days: Option<(&Weeks, Sources)>, ring: Option<i64>) -> Option<i64> {
+fn draw_weeks_grid(ui: &mut Ui, st: &mut AppState, r: Rect, days: Option<(&Weeks, Sources)>, ring: Option<i64>) -> Option<i64> {
     let t = st.local;
     if !valid_date(&t) {
         return None;
     }
     let today = days_from_civil(t.year, t.month, t.day);
-    let weekday = WEEKDAY_LONG[weekday_from_days(today) as usize % 7].to_uppercase();
-    ui.c.text(&weekday, Rect::new(r.x, r.y, r.w, 16.0), &TextStyle::caption().weight(Weight::Bold).color(st.accent));
-    let date = format!("{} {}", t.day, MONTH_LONG[(t.month.clamp(1, 12) - 1) as usize]);
-    ui.c.text(&date, Rect::new(r.x, r.y + 16.0, r.w, 24.0), &TextStyle::value());
-    if let Some((_, apps)) = days {
-        // The apps it reads, at the top right; one switched off for Studio, dimmed.
-        let mut x = r.right() - LOGO;
-        for (m, s) in [(Mark::Gmail, apps.gmail), (Mark::Calendar, apps.googlecalendar)] {
-            if let Some(img) = logo(m) {
-                let lr = Rect::new(x, r.y + 1.0, LOGO, LOGO);
-                ui.c.with_alpha(if s == Source::Off { 0.35 } else { 1.0 }, |c| c.image(&img, lr, 3.5));
-            }
-            x -= LOGO + 5.0;
+    let week_view = st.ui.today_week_view;
+    let (vy, vm) = shift_month(t.year, t.month, st.ui.today_month_offset);
+    let month_label = format!("{} {vy}", MONTH_SHORT[(vm.clamp(1, 12) - 1) as usize]);
+
+    // Header: Month/Year + '<' '>' navigation + Month/Week toggle.
+    let nav_y = r.y;
+    let nav_h = 18.0;
+    let prev_r = Rect::new(r.x, nav_y, 18.0, nav_h);
+    let next_r = Rect::new(r.right() - 18.0, nav_y, 18.0, nav_h);
+    if ui.button(wid("today.nav_prev"), prev_r).clicked {
+        if week_view {
+            st.ui.today_week_offset -= 1;
+        } else {
+            st.ui.today_month_offset -= 1;
         }
     }
+    ui.c.text("‹", prev_r, &TextStyle::body().color(palette::TEXT_DIM).center());
+    if ui.button(wid("today.nav_next"), next_r).clicked {
+        if week_view {
+            st.ui.today_week_offset += 1;
+        } else {
+            st.ui.today_month_offset += 1;
+        }
+    }
+    ui.c.text("›", next_r, &TextStyle::body().color(palette::TEXT_DIM).center());
+    let title_st = TextStyle::footnote().weight(Weight::Semibold).color(palette::TEXT).center();
+    ui.c.text(&month_label, Rect::new(prev_r.right(), nav_y, (next_r.x - prev_r.right()).max(0.0), nav_h), &title_st);
+
+    // Compact Month / Week segmented toggle below the month label.
+    let toggle_y = r.y + 22.0;
+    let toggle_h = 18.0;
+    let half_w = (r.w - 4.0) / 2.0;
+    let m_r = Rect::new(r.x, toggle_y, half_w, toggle_h);
+    let w_r = Rect::new(r.x + half_w + 4.0, toggle_y, half_w, toggle_h);
+    ui.c.fill_rrect(m_r, 6.0, if !week_view { st.accent.with_alpha(0.24) } else { Color::white(0.06) });
+    ui.c.fill_rrect(w_r, 6.0, if week_view { st.accent.with_alpha(0.24) } else { Color::white(0.06) });
+    if ui.button(wid("today.view_month"), m_r).clicked {
+        st.ui.today_week_view = false;
+    }
+    if ui.button(wid("today.view_week"), w_r).clicked {
+        st.ui.today_week_view = true;
+    }
+    ui.c.text("Month", m_r, &TextStyle::caption().weight(Weight::Semibold).color(if !week_view { st.accent } else { palette::TEXT_DIM }).center());
+    ui.c.text("Week", w_r, &TextStyle::caption().weight(Weight::Semibold).color(if week_view { st.accent } else { palette::TEXT_DIM }).center());
 
     // Every initial in one tone; weekend days are told apart by the dimmer numbers.
     let initials_st = TextStyle::caption().weight(Weight::Semibold).color(palette::TEXT_FAINT).center();
@@ -278,25 +561,30 @@ fn draw_weeks_grid(ui: &mut Ui, st: &AppState, r: Rect, days: Option<(&Weeks, So
         ui.c.text(s, Rect::new(r.x + col as f32 * CELL_W, r.y + GRID_Y, CELL_W, INITIALS_H), &initials_st);
     }
     let top = r.y + GRID_Y + INITIALS_H;
-    let start = agenda::grid_start(today);
+    let (start, total_days, row_h): (i64, i64, f32) = if week_view {
+        let week_start = agenda::grid_start(today) + (st.ui.today_week_offset as i64) * 7;
+        (week_start, 7, CELL_H * 1.4)
+    } else if st.ui.today_month_offset == 0 {
+        (agenda::grid_start(today), agenda::GRID_DAYS, CELL_H)
+    } else {
+        let first = days_from_civil(vy, vm, 1);
+        (agenda::grid_start(first), agenda::GRID_DAYS, CELL_H)
+    };
     let num_st = TextStyle::footnote().tabular().center();
     let step = Color::white(0.2);
     let mut clicked = None;
-    for i in 0..agenda::GRID_DAYS {
+    for i in 0..total_days {
         let day = start + i;
         let (row, col) = ((i / 7) as f32, (i % 7) as usize);
-        let cell = Rect::new(r.x + col as f32 * CELL_W, top + row * CELL_H, CELL_W, CELL_H);
+        let cell = Rect::new(r.x + col as f32 * CELL_W, top + row * row_h, CELL_W, row_h);
         let num = Rect::new(cell.x, cell.y, cell.w, 20.0);
         let c = Point::new(num.center().x, num.center().y);
-        let (_, _, d) = civil_from_days(day);
-        let open = days.is_some_and(|(w, _)| day >= today && day <= w.last);
-        let hovered = open && {
-            let resp = ui.button(wid_n("today.date", i as u64), num);
-            if resp.clicked {
-                clicked = Some(day);
-            }
-            resp.hovered
-        };
+        let (_, m_cell, d) = civil_from_days(day);
+        let resp = ui.button(wid_n("today.date", i as u64), num);
+        if resp.clicked {
+            clicked = Some(day);
+        }
+        let hovered = resp.hovered;
         let label = d.to_string();
         if day == today {
             ui.c.fill_circle(c, 9.5, st.accent);
@@ -307,7 +595,8 @@ fn draw_weeks_grid(ui: &mut Ui, st: &AppState, r: Rect, days: Option<(&Weeks, So
             } else if hovered {
                 ui.c.fill_circle(c, 9.5, palette::SURFACE_HOVER);
             }
-            let ink = if day < today {
+            let out_month = !week_view && st.ui.today_month_offset != 0 && m_cell != vm;
+            let ink = if out_month || (day < today && st.ui.today_month_offset == 0 && !week_view) {
                 Color::white(0.32)
             } else if col >= 5 {
                 palette::TEXT_DIM
@@ -317,24 +606,37 @@ fn draw_weeks_grid(ui: &mut Ui, st: &AppState, r: Rect, days: Option<(&Weeks, So
             let st_num = if d == 1 { num_st.weight(Weight::Bold) } else { num_st };
             ui.c.text(&label, num, &st_num.color(ink));
         }
-        // What's on: a dot for each kind, never for days gone by.
+        // Dots for calendar events, flights, bills, and local/synced tasks.
+        let mut dots: Vec<Color> = Vec::new();
         if let Some(k) = days.and_then(|(w, _)| w.kinds.get(&day)).filter(|_| day >= today) {
-            let dots: Vec<Color> = [(k.calendar, CALENDAR_BLUE), (k.flight, GMAIL_RED), (k.bill, palette::ORANGE)].into_iter().filter(|(on, _)| *on).map(|(_, c)| c).collect();
-            for (j, col) in dots.iter().enumerate() {
-                let x = c.x - (dots.len() as f32 - 1.0) * 2.5 + j as f32 * 5.0;
-                ui.c.fill_circle(Point::new(x, cell.y + 22.0), 1.5, *col);
+            if k.calendar {
+                dots.push(CALENDAR_BLUE);
+            }
+            if k.flight {
+                dots.push(GMAIL_RED);
+            }
+            if k.bill {
+                dots.push(palette::ORANGE);
             }
         }
+        let has_task = st.store.tasks.tasks.iter().any(|tk| !tk.done && tk.due_day == Some(day));
+        if has_task && !dots.contains(&st.accent) {
+            dots.push(st.accent);
+        }
+        for (j, col) in dots.iter().enumerate() {
+            let x = c.x - (dots.len() as f32 - 1.0) * 2.5 + j as f32 * 5.0;
+            ui.c.fill_circle(Point::new(x, cell.y + 22.0), 1.5, *col);
+        }
         // Where a month starts: a step line between its 1st and the days before it.
-        if d == 1 && i > 0 {
+        if !week_view && d == 1 && i > 0 {
             let y = cell.y - 1.5;
             if row > 0.0 {
                 ui.c.line(Point::new(cell.x, y), Point::new(r.x + GRID_W, y), step, 1.0);
             }
             if col > 0 {
-                ui.c.line(Point::new(cell.x, y), Point::new(cell.x, y + CELL_H), step, 1.0);
+                ui.c.line(Point::new(cell.x, y), Point::new(cell.x, y + row_h), step, 1.0);
                 if row < 4.0 {
-                    ui.c.line(Point::new(r.x, y + CELL_H), Point::new(cell.x, y + CELL_H), step, 1.0);
+                    ui.c.line(Point::new(r.x, y + row_h), Point::new(cell.x, y + row_h), step, 1.0);
                 }
             }
         }

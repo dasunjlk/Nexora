@@ -162,8 +162,15 @@ impl PageKind {
     }
 
     pub fn from_key(s: &str) -> PageKind {
-        // Health took the Water page's place in the tab row.
-        let s = if s.trim().eq_ignore_ascii_case("water") { "health" } else { s.trim() };
+        // Health took the Water page's place in the tab row; Tasks moved into Today.
+        let s = s.trim();
+        let s = if s.eq_ignore_ascii_case("water") {
+            "health"
+        } else if s.eq_ignore_ascii_case("tasks") {
+            "today"
+        } else {
+            s
+        };
         Self::ALL.into_iter().find(|p| p.key().eq_ignore_ascii_case(s)).unwrap_or(PageKind::Media)
     }
 
@@ -238,9 +245,9 @@ impl PageKind {
     /// Notifications, which goes off with its tab (it's offered only where
     /// the copy can read notifications). Nexora stays; the add-ons' pages come
     /// and go with their switches, AI's with Studio Pro.
-    pub const HIDEABLE: [PageKind; 7] = [PageKind::Media, PageKind::Today, PageKind::Shelf, PageKind::Tasks, PageKind::Focus, PageKind::Notifications, PageKind::Controls];
+    pub const HIDEABLE: [PageKind; 6] = [PageKind::Media, PageKind::Today, PageKind::Shelf, PageKind::Focus, PageKind::Notifications, PageKind::Controls];
     /// The same list where the copy can't read notifications: without it.
-    pub const HIDEABLE_NO_NOTIFY: [PageKind; 6] = [PageKind::Media, PageKind::Today, PageKind::Shelf, PageKind::Tasks, PageKind::Focus, PageKind::Controls];
+    pub const HIDEABLE_NO_NOTIFY: [PageKind; 5] = [PageKind::Media, PageKind::Today, PageKind::Shelf, PageKind::Focus, PageKind::Controls];
 
     pub fn hideable(self) -> bool {
         Self::HIDEABLE.contains(&self)
@@ -294,6 +301,8 @@ fn row(st: &AppState, open: Option<PageKind>) -> Vec<PageKind> {
             PageKind::Downloads => st.downloader_on(),
             PageKind::Record => st.record_on(),
             PageKind::Notifications => st.notifications_on(),
+            // Tasks now live inside the Today tab.
+            PageKind::Tasks => false,
             p if p.hideable() => !st.tab_hidden(p) || open == Some(p),
             p => p.tabbed(),
         })
@@ -784,14 +793,15 @@ mod tests {
         // with Studio Pro; Nexora last, signed in or not.
         use PageKind::*;
         let mut st = state();
-        assert_eq!(tabs(&st), [Media, Controls, Today, Shelf, Tasks, Focus, Ai, Nexora, Addons]);
+        assert_eq!(tabs(&st), [Media, Controls, Today, Shelf, Focus, Ai, Nexora, Addons]);
         // The add-ons' pages come after Nexora (Health, Nexora's steps, first), before the "+".
         for id in ["system", "script", "health"] {
             st.addons.insert(id, nexora_core::addons::Status::Ready);
         }
-        assert_eq!(&tabs(&st)[7..], [Nexora, Health, System, Script, Addons]);
-        // Clipboard left the app: an island last open there opens on Music.
+        assert_eq!(&tabs(&st)[6..], [Nexora, Health, System, Script, Addons]);
+        // Clipboard left the app; Tasks moved into Today.
         assert_eq!(PageKind::from_key("clipboard"), Media);
+        assert_eq!(PageKind::from_key("tasks"), Today);
     }
 
     #[test]
@@ -985,7 +995,7 @@ mod tests {
         assert!(!tabs(&st).contains(&Ielts), "off for everyone until switched on");
         st.addons.insert("ielts", nexora_core::addons::Status::Ready);
         st.addons.insert("health", nexora_core::addons::Status::Ready);
-        assert_eq!(&tabs(&st)[6..], [Ai, Nexora, Health, Ielts, Addons]);
+        assert_eq!(&tabs(&st)[5..], [Ai, Nexora, Health, Ielts, Addons]);
         // Signed out it shows the sign-in card; signed in, every state is as
         // tall, and never taller than System: the window keeps its size.
         let h = content_height(Ielts, &st);

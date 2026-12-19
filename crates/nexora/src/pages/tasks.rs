@@ -495,7 +495,20 @@ mod tests {
 
     #[test]
     fn undo_snapshots_accumulate() {
-        let task = |id: u64| Task { id, text: format!("t{id}"), done: false, created_unix: 0, done_unix: None };
+        let task = |id: u64| Task {
+            id,
+            text: format!("t{id}"),
+            done: false,
+            created_unix: 0,
+            done_unix: None,
+            due_day: None,
+            start_min: None,
+            end_min: None,
+            notify_before_min: None,
+            notified: false,
+            gcal_id: None,
+            gcal_updated: None,
+        };
         let mut anim = ListAnim::default();
         offer_undo(&mut anim, vec![task(1)], 1.0);
         offer_undo(&mut anim, vec![task(2)], 3.0);
