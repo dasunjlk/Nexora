@@ -36,10 +36,13 @@ use windows::Storage::Streams::DataReader;
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-/// A device's change pops up once it has held this long; changes closer
+/// A device's disconnect pops up once it has held this long; changes closer
 /// together than this end up as one report, or none if the device ends up
 /// where it started.
 const SETTLE: Duration = Duration::from_secs(3);
+/// A connect pops up quickly so the animation and battery level appear right
+/// as the device pairs/connects, while still absorbing instant bounce.
+const SETTLE_CONNECT: Duration = Duration::from_millis(800);
 /// Upper bound for all lookups behind one report.
 const LOOKUP_BUDGET: Duration = Duration::from_millis(2500);
 /// Opening a device object (local, normally a few ms).
@@ -354,7 +357,8 @@ impl Device {
             self.shown = self.connected();
             self.due = None;
         } else {
-            self.due = Some(at + SETTLE);
+            let delay = if self.connected() { SETTLE_CONNECT } else { SETTLE };
+            self.due = Some(at + delay);
         }
     }
 
@@ -949,10 +953,11 @@ mod tests {
         let t0 = Instant::now();
         let mut dev = headset();
         assert_eq!(set(&mut dev, true, t0), None, "not at once");
-        assert_eq!(report(&mut dev, t0 + SETTLE - secs(0.001)), None, "still settling");
-        assert_eq!(report(&mut dev, t0 + SETTLE), Some(true));
+        assert_eq!(report(&mut dev, t0 + SETTLE_CONNECT - secs(0.001)), None, "still settling");
+        assert_eq!(report(&mut dev, t0 + SETTLE_CONNECT), Some(true));
         assert_eq!(report(&mut dev, t0 + SETTLE * 2), None, "reported once");
         assert_eq!(set(&mut dev, false, t0 + SETTLE * 3), None, "not at once");
+        assert_eq!(report(&mut dev, t0 + SETTLE * 3 + SETTLE_CONNECT), None, "disconnect still settling");
         assert_eq!(report(&mut dev, t0 + SETTLE * 4), Some(false));
     }
 
@@ -961,13 +966,13 @@ mod tests {
         let t0 = Instant::now();
         let mut dev = headset();
         assert_eq!(set(&mut dev, true, t0), None);
-        assert_eq!(set(&mut dev, false, t0 + secs(1.0)), None);
+        assert_eq!(set(&mut dev, false, t0 + secs(0.4)), None);
         for s in 0..40 {
             assert_eq!(report(&mut dev, t0 + secs(f64::from(s) * 0.25)), None);
         }
         // The same for a short drop of a device shown as connected.
         set(&mut dev, true, t0 + secs(10.0));
-        assert_eq!(report(&mut dev, t0 + secs(13.0)), Some(true));
+        assert_eq!(report(&mut dev, t0 + secs(10.0) + SETTLE_CONNECT), Some(true));
         assert_eq!(set(&mut dev, false, t0 + secs(20.0)), None);
         assert_eq!(set(&mut dev, true, t0 + secs(21.0)), None);
         assert_eq!(report(&mut dev, t0 + secs(30.0)), None);
@@ -978,10 +983,10 @@ mod tests {
         let t0 = Instant::now();
         let mut dev = headset();
         set(&mut dev, true, t0);
-        set(&mut dev, false, t0 + secs(2.0));
-        set(&mut dev, true, t0 + secs(4.0));
-        assert_eq!(report(&mut dev, t0 + secs(6.0)), None);
-        assert_eq!(report(&mut dev, t0 + secs(4.0) + SETTLE), Some(true));
+        set(&mut dev, false, t0 + secs(0.5));
+        set(&mut dev, true, t0 + secs(1.0));
+        assert_eq!(report(&mut dev, t0 + secs(1.5)), None);
+        assert_eq!(report(&mut dev, t0 + secs(1.0) + SETTLE_CONNECT), Some(true));
     }
 
     #[test]

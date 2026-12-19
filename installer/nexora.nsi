@@ -12,7 +12,7 @@ Target amd64-unicode
 SetCompressor /SOLID lzma
 
 !define APPNAME "Nexora"
-!define VERSION "0.1.2"
+!define VERSION "0.1.3"
 !define PUBLISHER "Dasun Jayasanka"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Nexora"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"

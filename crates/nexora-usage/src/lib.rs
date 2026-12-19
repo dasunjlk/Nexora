@@ -990,7 +990,13 @@ mod tests {
                 let dirs = Dirs::sample(os);
                 let got = vec![Got::Missing; p.wants(&dirs).len()];
                 let cx = Ctx { dirs: &dirs, got: &got, now: 1_793_077_200, reach: Reach::Online };
-                let (asked, out) = drive(p, &cx, |_| Err(NetFail::Timeout));
+                let (asked, _, out) = drive_all(
+                    p,
+                    &cx,
+                    |_| Got::Missing,
+                    |_| Err(NetFail::Timeout),
+                    |_| Err(NetFail::Other("not installed".into())),
+                );
                 assert!(asked.is_empty(), "{:?} asked {:?} with nothing found", p.id(), asked.first().map(|r| &r.url));
                 assert!(out.is_err(), "{:?} made a snapshot from nothing", p.id());
             }
