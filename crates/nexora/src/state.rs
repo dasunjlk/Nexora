@@ -346,8 +346,16 @@ pub struct PageUiState {
     pub today_draft_start: u16,
     /// Draft task end time (minutes since midnight; 0 means default 10:00).
     pub today_draft_end: u16,
-    /// Draft task reminder offset in minutes (None, 10, 30, 60).
+    /// Draft task reminder offset in minutes (None, 5, 10, 15, 30, 60, 120, 1440, or custom).
     pub today_draft_notify: Option<u16>,
+    /// True when the user chose "Custom" reminder minutes in the task creator.
+    pub today_draft_custom_mode: bool,
+    /// Custom reminder minutes text input.
+    pub today_draft_custom_min: String,
+    /// True when the Google Calendar connect/config panel is open on Today.
+    pub today_gcal_open: bool,
+    /// Draft Google Calendar secret iCal (.ics) URL input.
+    pub today_gcal_input: String,
     /// Smoothly animated lyric scroll position (line index as float).
     pub lyric_pos: f32,
     pub lyric_track: String,

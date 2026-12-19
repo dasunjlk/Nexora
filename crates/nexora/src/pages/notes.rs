@@ -70,6 +70,18 @@ fn signed_in(st: &AppState) -> bool {
 }
 
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
+    let _ = st;
+    // Feature temporarily paused; show a clean coming-soon state while keeping
+    // the full Notes implementation intact for the upcoming release.
+    super::empty_state(
+        ui,
+        area,
+        Icon::Notes,
+        "Notes is coming soon",
+        "Smart meeting notes and summaries are being polished and will arrive in a future update.",
+    );
+    return;
+    #[allow(unreachable_code)]
     if !signed_in(st) && !st.notes.live() {
         let card = Rect::new(area.x, area.y, area.w, SIGNED_OUT_H);
         super::nexora::sign_in_card(ui, st, card, SIGN_IN_TITLE, SIGN_IN_BODY, "notes.sign-in");

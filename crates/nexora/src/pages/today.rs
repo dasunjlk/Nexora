@@ -173,9 +173,16 @@ pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
         return;
     }
     if !compact {
-        let pick = st.ui.today_pick.or(Some(today));
+        let pick = if st.ui.today_adding {
+            st.ui.today_draft_day.or(st.ui.today_pick).or(Some(today))
+        } else {
+            st.ui.today_pick.or(Some(today))
+        };
         if let Some(day) = draw_weeks_grid(ui, st, left, None, pick) {
             st.ui.today_pick = Some(day);
+            if st.ui.today_adding {
+                st.ui.today_draft_day = Some(day);
+            }
         }
     }
     let card = super::card::pill_card(st, area);
@@ -199,23 +206,65 @@ fn fmt_min(min: u16) -> String {
     format!("{:02}:{:02}", m / 60, m % 60)
 }
 
-/// Cycle the reminder offset pill: None -> 10m -> 30m -> 60m -> None.
-fn next_notify(cur: Option<u16>) -> Option<u16> {
-    match cur {
-        None => Some(10),
-        Some(10) => Some(30),
-        Some(30) => Some(60),
-        _ => None,
+/// Format minutes since midnight as 12-hour `("9:00", "AM")`.
+fn fmt_min_12h(min: u16) -> (String, &'static str) {
+    let m = min.min(1439);
+    let h24 = m / 60;
+    let mm = m % 60;
+    let (h12, ap) = if h24 == 0 {
+        (12, "AM")
+    } else if h24 < 12 {
+        (h24, "AM")
+    } else if h24 == 12 {
+        (12, "PM")
+    } else {
+        (h24 - 12, "PM")
+    };
+    (format!("{h12}:{mm:02}"), ap)
+}
+
+/// Toggle a time (minutes since midnight) between AM and PM.
+fn toggle_ampm(min: u16) -> u16 {
+    let m = min.min(1439);
+    if m < 12 * 60 {
+        m + 12 * 60
+    } else {
+        m - 12 * 60
     }
 }
 
-fn notify_label(cur: Option<u16>) -> &'static str {
+/// Cycle the reminder presets: None -> 5m -> 10m -> 15m -> 30m -> 1h -> 2h -> 1d -> Custom.
+fn next_notify_preset(cur: Option<u16>, custom_mode: bool) -> (Option<u16>, bool) {
+    if custom_mode {
+        return (None, false);
+    }
     match cur {
-        None => "No alert",
-        Some(10) => "10m",
-        Some(30) => "30m",
-        Some(60) => "1h",
-        Some(_) => "Alert",
+        None => (Some(5), false),
+        Some(5) => (Some(10), false),
+        Some(10) => (Some(15), false),
+        Some(15) => (Some(30), false),
+        Some(30) => (Some(60), false),
+        Some(60) => (Some(120), false),
+        Some(120) => (Some(1440), false),
+        Some(1440) => (Some(45), true),
+        _ => (Some(45), true),
+    }
+}
+
+fn notify_label(cur: Option<u16>, custom_mode: bool) -> String {
+    if custom_mode {
+        return "Custom".into();
+    }
+    match cur {
+        None => "No alert".into(),
+        Some(5) => "5m".into(),
+        Some(10) => "10m".into(),
+        Some(15) => "15m".into(),
+        Some(30) => "30m".into(),
+        Some(60) => "1h".into(),
+        Some(120) => "2h".into(),
+        Some(1440) => "1d".into(),
+        Some(m) => format!("{m}m"),
     }
 }
 
@@ -233,9 +282,13 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
     // Header: selected date label + '+' add task button at the top right.
     let head_h = 22.0;
     let plus_r = Rect::new(inner.right() - head_h, inner.y, head_h, head_h);
-    let icon = if st.ui.today_adding { Icon::Close } else { Icon::Plus };
-    if ui.icon_button(wid("today.add_task"), plus_r, icon, if st.ui.today_adding { palette::TEXT_DIM } else { st.accent }, 15.0).clicked {
-        st.ui.today_adding = !st.ui.today_adding;
+    let icon = if st.ui.today_adding || st.ui.today_gcal_open { Icon::Close } else { Icon::Plus };
+    if ui.icon_button(wid("today.add_task"), plus_r, icon, if st.ui.today_adding || st.ui.today_gcal_open { palette::TEXT_DIM } else { st.accent }, 15.0).clicked {
+        if st.ui.today_gcal_open {
+            st.ui.today_gcal_open = false;
+        } else {
+            st.ui.today_adding = !st.ui.today_adding;
+        }
         if st.ui.today_adding {
             st.ui.today_draft_day = Some(selected_day);
             if st.ui.today_draft_start == 0 && st.ui.today_draft_end == 0 {
@@ -261,9 +314,57 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
 
     let mut y = inner.y + head_h + 6.0;
 
+    // Inline Google Calendar connect panel (replaces unreachable api.nexora.app error).
+    if st.ui.today_gcal_open && !st.ui.today_adding {
+        ui.c.text(
+            "Connect Google Calendar",
+            Rect::new(inner.x, y, inner.w, 16.0),
+            &TextStyle::footnote().weight(Weight::Semibold).color(palette::TEXT),
+        );
+        y += 18.0;
+        ui.c.text(
+            "Paste your secret iCal (.ics) URL from Google Calendar settings.",
+            Rect::new(inner.x, y, inner.w, 26.0),
+            &TextStyle::caption().color(palette::TEXT_DIM).wrap().top(),
+        );
+        y += 28.0;
+        let url_r = Rect::new(inner.x, y, inner.w, 26.0);
+        let resp = ui.text_input_row(
+            wid("today.gcal_url_input"),
+            url_r,
+            &mut st.ui.today_gcal_input,
+            "https://calendar.google.com/calendar/ical/…/basic.ics",
+            512,
+            st.accent,
+            Some(Icon::Calendar),
+        );
+        y += 32.0;
+        let open_w = ui.pill_width("Open Google Calendar", true, true).min(inner.w * 0.62);
+        if ui.pill(wid("today.gcal_open_web"), Rect::new(inner.x, y, open_w, PILL_SMALL), "Open Google Calendar", Some(Icon::Open), PillStyle::Utility).clicked {
+            st.cmd(Command::OpenUrl("https://calendar.google.com/calendar/u/0/r/settings".into()));
+        }
+        let save_w = ui.pill_width("Save", false, true);
+        let save_clicked = ui.pill(wid("today.gcal_save"), Rect::new(inner.right() - save_w, y, save_w, PILL_SMALL), "Save", None, PillStyle::Primary(st.accent)).clicked;
+        if resp.submitted || save_clicked {
+            st.settings.gcal_ics_url = st.ui.today_gcal_input.trim().to_string();
+            st.ui.today_gcal_open = false;
+            st.cmd(Command::SaveSettings);
+        }
+        y += PILL_SMALL + 6.0;
+        if !st.settings.gcal_ics_url.is_empty() {
+            if ui.pill(wid("today.gcal_disconnect"), Rect::new(inner.x, y, 86.0, PILL_SMALL), "Disconnect", None, PillStyle::Neutral).clicked {
+                st.settings.gcal_ics_url.clear();
+                st.ui.today_gcal_input.clear();
+                st.ui.today_gcal_open = false;
+                st.cmd(Command::SaveSettings);
+            }
+        }
+        return;
+    }
+
     // Inline task creator when '+' is clicked.
     if st.ui.today_adding {
-        let input_r = Rect::new(inner.x, y, inner.w, 28.0);
+        let input_r = Rect::new(inner.x, y, inner.w, 26.0);
         let resp = ui.text_input_row(
             wid("today.task_input"),
             input_r,
@@ -273,61 +374,114 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
             st.accent,
             Some(Icon::Plus),
         );
-        y += 34.0;
+        y += 31.0;
 
         let draft_day = st.ui.today_draft_day.unwrap_or(selected_day);
         let (_, dm, dd) = civil_from_days(draft_day);
         let date_str = format!("{dd} {}", MONTH_SHORT[(dm.clamp(1, 12) - 1) as usize]);
-        let pill_h = 22.0;
-        let small_st = TextStyle::caption().color(palette::TEXT_DIM).center();
+        let pill_h = 21.0;
+        let small_st = TextStyle::caption().color(palette::TEXT).center();
+        let arrow_st = TextStyle::footnote().color(palette::TEXT_DIM).center();
 
-        // Row 1: Date | Start | End
-        let col_w = (inner.w - 8.0) / 3.0;
-        let d_rect = Rect::new(inner.x, y, col_w, pill_h);
+        // Row 1: Date selector (click calendar or arrows)
+        let d_rect = Rect::new(inner.x, y, inner.w, pill_h);
         ui.c.fill_rrect(d_rect, 6.0, Color::white(0.07));
-        if ui.button(wid("today.draft_day_prev"), Rect::new(d_rect.x, d_rect.y, 18.0, pill_h)).clicked {
+        let d_prev = Rect::new(d_rect.x, d_rect.y, 24.0, pill_h);
+        let d_next = Rect::new(d_rect.right() - 24.0, d_rect.y, 24.0, pill_h);
+        if ui.button(wid("today.draft_day_prev"), d_prev).clicked {
             st.ui.today_draft_day = Some(draft_day - 1);
+            st.ui.today_pick = Some(draft_day - 1);
         }
-        if ui.button(wid("today.draft_day_next"), Rect::new(d_rect.right() - 18.0, d_rect.y, 18.0, pill_h)).clicked {
+        if ui.button(wid("today.draft_day_next"), d_next).clicked {
             st.ui.today_draft_day = Some(draft_day + 1);
+            st.ui.today_pick = Some(draft_day + 1);
         }
-        ui.c.text(&format!("< {date_str} >"), d_rect, &small_st);
+        ui.c.text("‹", d_prev, &arrow_st);
+        ui.c.text("›", d_next, &arrow_st);
+        ui.c.text(&format!("Date: {date_str}"), d_rect, &small_st);
+        y += pill_h + 4.0;
 
-        let s_rect = Rect::new(d_rect.right() + 4.0, y, col_w, pill_h);
+        // Row 2: Start time + AM/PM  |  End time + AM/PM
+        let half = (inner.w - 6.0) / 2.0;
+        let (s_txt, s_ap) = fmt_min_12h(st.ui.today_draft_start);
+        let s_rect = Rect::new(inner.x, y, half, pill_h);
         ui.c.fill_rrect(s_rect, 6.0, Color::white(0.07));
-        if ui.button(wid("today.draft_start_prev"), Rect::new(s_rect.x, s_rect.y, 18.0, pill_h)).clicked {
+        let s_ap_w = 26.0;
+        let s_ap_r = Rect::new(s_rect.right() - s_ap_w - 2.0, s_rect.y + 2.0, s_ap_w, pill_h - 4.0);
+        let s_prev = Rect::new(s_rect.x, s_rect.y, 16.0, pill_h);
+        let s_next = Rect::new(s_ap_r.x - 16.0, s_rect.y, 16.0, pill_h);
+        if ui.button(wid("today.draft_start_prev"), s_prev).clicked {
             st.ui.today_draft_start = st.ui.today_draft_start.saturating_sub(30);
         }
-        if ui.button(wid("today.draft_start_next"), Rect::new(s_rect.right() - 18.0, s_rect.y, 18.0, pill_h)).clicked {
+        if ui.button(wid("today.draft_start_next"), s_next).clicked {
             st.ui.today_draft_start = (st.ui.today_draft_start + 30).min(23 * 60 + 30);
             if st.ui.today_draft_end < st.ui.today_draft_start {
                 st.ui.today_draft_end = (st.ui.today_draft_start + 60).min(23 * 60 + 59);
             }
         }
-        ui.c.text(&fmt_min(st.ui.today_draft_start), s_rect, &small_st);
+        if ui.button(wid("today.draft_start_ampm"), s_ap_r).clicked {
+            st.ui.today_draft_start = toggle_ampm(st.ui.today_draft_start);
+            if st.ui.today_draft_end < st.ui.today_draft_start {
+                st.ui.today_draft_end = (st.ui.today_draft_start + 60).min(23 * 60 + 59);
+            }
+        }
+        ui.c.fill_rrect(s_ap_r, 4.0, st.accent.with_alpha(0.24));
+        ui.c.text(s_ap, s_ap_r, &TextStyle::caption().weight(Weight::Semibold).color(st.accent).center());
+        ui.c.text("‹", s_prev, &arrow_st);
+        ui.c.text("›", s_next, &arrow_st);
+        ui.c.text(&s_txt, Rect::new(s_prev.right(), s_rect.y, (s_next.x - s_prev.right()).max(0.0), pill_h), &small_st);
 
-        let e_rect = Rect::new(s_rect.right() + 4.0, y, col_w, pill_h);
+        let (e_txt, e_ap) = fmt_min_12h(st.ui.today_draft_end);
+        let e_rect = Rect::new(s_rect.right() + 6.0, y, half, pill_h);
         ui.c.fill_rrect(e_rect, 6.0, Color::white(0.07));
-        if ui.button(wid("today.draft_end_prev"), Rect::new(e_rect.x, e_rect.y, 18.0, pill_h)).clicked {
+        let e_ap_r = Rect::new(e_rect.right() - s_ap_w - 2.0, e_rect.y + 2.0, s_ap_w, pill_h - 4.0);
+        let e_prev = Rect::new(e_rect.x, e_rect.y, 16.0, pill_h);
+        let e_next = Rect::new(e_ap_r.x - 16.0, e_rect.y, 16.0, pill_h);
+        if ui.button(wid("today.draft_end_prev"), e_prev).clicked {
             st.ui.today_draft_end = st.ui.today_draft_end.saturating_sub(30).max(st.ui.today_draft_start);
         }
-        if ui.button(wid("today.draft_end_next"), Rect::new(e_rect.right() - 18.0, e_rect.y, 18.0, pill_h)).clicked {
+        if ui.button(wid("today.draft_end_next"), e_next).clicked {
             st.ui.today_draft_end = (st.ui.today_draft_end + 30).min(23 * 60 + 59);
         }
-        ui.c.text(&fmt_min(st.ui.today_draft_end), e_rect, &small_st);
+        if ui.button(wid("today.draft_end_ampm"), e_ap_r).clicked {
+            st.ui.today_draft_end = toggle_ampm(st.ui.today_draft_end).max(st.ui.today_draft_start);
+        }
+        ui.c.fill_rrect(e_ap_r, 4.0, st.accent.with_alpha(0.24));
+        ui.c.text(e_ap, e_ap_r, &TextStyle::caption().weight(Weight::Semibold).color(st.accent).center());
+        ui.c.text("‹", e_prev, &arrow_st);
+        ui.c.text("›", e_next, &arrow_st);
+        ui.c.text(&e_txt, Rect::new(e_prev.right(), e_rect.y, (e_next.x - e_prev.right()).max(0.0), pill_h), &small_st);
         y += pill_h + 6.0;
 
-        // Row 2: Notification offset pill | Save
-        let n_lbl = notify_label(st.ui.today_draft_notify);
-        let nw = ui.pill_width(n_lbl, true, true).min(inner.w * 0.45);
-        if ui.pill(wid("today.draft_notify"), Rect::new(inner.x, y, nw, PILL_SMALL), n_lbl, Some(Icon::Bell), PillStyle::Utility).clicked {
-            st.ui.today_draft_notify = next_notify(st.ui.today_draft_notify);
+        // Row 3: Reminder preset / Custom minutes input | Save
+        let n_lbl = notify_label(st.ui.today_draft_notify, st.ui.today_draft_custom_mode);
+        let nw = ui.pill_width(&n_lbl, true, true).min(inner.w * 0.42);
+        let n_rect = Rect::new(inner.x, y, nw, PILL_SMALL);
+        if ui.pill(wid("today.draft_notify"), n_rect, &n_lbl, Some(Icon::Bell), PillStyle::Utility).clicked {
+            let (next_val, next_custom) = next_notify_preset(st.ui.today_draft_notify, st.ui.today_draft_custom_mode);
+            st.ui.today_draft_notify = next_val;
+            st.ui.today_draft_custom_mode = next_custom;
+            if next_custom && st.ui.today_draft_custom_min.is_empty() {
+                st.ui.today_draft_custom_min = "45".into();
+            }
+        }
+        if st.ui.today_draft_custom_mode {
+            let save_w = ui.pill_width("Save", false, true);
+            let cust_x = n_rect.right() + 4.0;
+            let cust_w = (inner.right() - save_w - 6.0 - cust_x).max(40.0);
+            let cust_r = Rect::new(cust_x, y, cust_w, PILL_SMALL);
+            ui.text_input_row(wid("today.draft_custom_min"), cust_r, &mut st.ui.today_draft_custom_min, "min", 5, st.accent, None);
         }
         let save_w = ui.pill_width("Save", false, true);
         let save_r = Rect::new(inner.right() - save_w, y, save_w, PILL_SMALL);
         let save_clicked = ui.pill(wid("today.draft_save"), save_r, "Save", None, PillStyle::Primary(st.accent)).clicked;
         if resp.submitted || save_clicked {
             let text = st.ui.task_input.trim().to_string();
+            let notify_val = if st.ui.today_draft_custom_mode {
+                st.ui.today_draft_custom_min.trim().parse::<u16>().ok().filter(|v| *v > 0)
+            } else {
+                st.ui.today_draft_notify
+            };
             if st
                 .store
                 .tasks
@@ -337,12 +491,13 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
                     Some(draft_day),
                     Some(st.ui.today_draft_start),
                     Some(st.ui.today_draft_end),
-                    st.ui.today_draft_notify,
+                    notify_val,
                 )
                 .is_some()
             {
                 st.ui.task_input.clear();
                 st.ui.today_adding = false;
+                st.ui.today_draft_custom_mode = false;
                 st.ui.today_pick = Some(draft_day);
                 st.cmd(Command::SaveStore);
             }
@@ -350,24 +505,18 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
         return;
     }
 
-    // Standard Google Calendar sign-in option for users not connected yet.
+    // Standard Google Calendar connect option (opens clean local config panel).
     if matches!(side, Side::Card(Ask::SignIn | Ask::Code | Ask::NoApps)) {
-        let (lbl, action) = match side {
-            Side::Card(Ask::SignIn) => ("Sign in with Google Calendar", 0),
-            Side::Card(Ask::Code) => ("Finish Google Calendar sign-in", 1),
-            _ => ("Enable Google Calendar", 2),
+        let lbl = if st.settings.gcal_ics_url.is_empty() {
+            "Sign in with Google Calendar"
+        } else {
+            "Google Calendar connected"
         };
         let bw = ui.pill_width(lbl, true, true).min(inner.w);
         let btn = Rect::new(inner.x, y, bw, PILL_SMALL);
         if ui.pill(wid("today.gcal_signin"), btn, lbl, Some(Icon::Calendar), PillStyle::Utility).clicked {
-            match action {
-                0 => {
-                    st.nexora.from_today = true;
-                    st.cmd(Command::Nexora(NexoraCmd::SignIn));
-                }
-                1 => st.cmd(Command::SetPage(PageKind::Nexora)),
-                _ => st.cmd(Command::OpenUrl(apps_url(Some(Mark::Calendar)))),
-            }
+            st.ui.today_gcal_input = st.settings.gcal_ics_url.clone();
+            st.ui.today_gcal_open = true;
         }
         y += PILL_SMALL + 8.0;
     }
@@ -410,18 +559,41 @@ fn draw_tasks_panel(ui: &mut Ui, st: &mut AppState, r: Rect, card: Option<(Rect,
             ui.c.stroke_circle(cc, 7.0, Color::white(0.35), 1.4);
         }
 
-        // Optional time / reminder badge on the right.
-        let mut text_right = row.right();
+        // Delete task button on the right edge.
+        let del_r = Rect::new(row.right() - 20.0, row.y + 3.0, 20.0, 20.0);
+        if ui.icon_button(wid_n("today.task_delete", id), del_r, Icon::Trash, palette::TEXT_FAINT, 12.0).clicked {
+            st.store.tasks.remove(id);
+            st.cmd(Command::SaveStore);
+            continue;
+        }
+
+        // Optional time / reminder badge to the left of the delete button.
+        let mut text_right = del_r.x - 4.0;
         if let Some(s) = start_min {
-            let time_s = match end_min {
-                Some(e) if e > s => format!("{}–{}", fmt_min(s), fmt_min(e)),
-                _ => fmt_min(s),
+            let time_s = if st.settings.use_24h {
+                match end_min {
+                    Some(e) if e > s => format!("{}–{}", fmt_min(s), fmt_min(e)),
+                    _ => fmt_min(s),
+                }
+            } else {
+                let (sh, sap) = fmt_min_12h(s);
+                match end_min {
+                    Some(e) if e > s => {
+                        let (eh, eap) = fmt_min_12h(e);
+                        if sap == eap {
+                            format!("{sh}–{eh} {eap}")
+                        } else {
+                            format!("{sh} {sap}–{eh} {eap}")
+                        }
+                    }
+                    _ => format!("{sh} {sap}"),
+                }
             };
             let badge = if notify.is_some() { format!("🔔 {time_s}") } else { time_s };
             let ts = TextStyle::caption().color(palette::TEXT_FAINT).tabular().right();
-            let tw = ui.c.measure(&badge, &ts, 120.0).0.ceil();
-            ui.c.text(&badge, Rect::new(row.right() - tw - 2.0, row.y, tw + 2.0, row_h), &ts);
-            text_right = row.right() - tw - 8.0;
+            let tw = ui.c.measure(&badge, &ts, 140.0).0.ceil();
+            ui.c.text(&badge, Rect::new(text_right - tw - 2.0, row.y, tw + 2.0, row_h), &ts);
+            text_right -= tw + 8.0;
         }
 
         let tx = row.x + 26.0;
@@ -514,11 +686,14 @@ fn draw_weeks_grid(ui: &mut Ui, st: &mut AppState, r: Rect, days: Option<(&Weeks
     let (vy, vm) = shift_month(t.year, t.month, st.ui.today_month_offset);
     let month_label = format!("{} {vy}", MONTH_SHORT[(vm.clamp(1, 12) - 1) as usize]);
 
-    // Header: Month/Year + '<' '>' navigation + Month/Week toggle.
+    // Polished header: left-aligned Month/Year + grouped [ ‹ | › ] pill on the right.
     let nav_y = r.y;
-    let nav_h = 18.0;
-    let prev_r = Rect::new(r.x, nav_y, 18.0, nav_h);
-    let next_r = Rect::new(r.right() - 18.0, nav_y, 18.0, nav_h);
+    let nav_h = 20.0;
+    let pill_w = 40.0;
+    let nav_pill = Rect::new(r.right() - pill_w, nav_y, pill_w, nav_h);
+    ui.c.fill_rrect(nav_pill, 6.0, Color::white(0.08));
+    let prev_r = Rect::new(nav_pill.x, nav_y, pill_w / 2.0, nav_h);
+    let next_r = Rect::new(nav_pill.x + pill_w / 2.0, nav_y, pill_w / 2.0, nav_h);
     if ui.button(wid("today.nav_prev"), prev_r).clicked {
         if week_view {
             st.ui.today_week_offset -= 1;
@@ -526,7 +701,7 @@ fn draw_weeks_grid(ui: &mut Ui, st: &mut AppState, r: Rect, days: Option<(&Weeks
             st.ui.today_month_offset -= 1;
         }
     }
-    ui.c.text("‹", prev_r, &TextStyle::body().color(palette::TEXT_DIM).center());
+    ui.c.text("‹", prev_r, &TextStyle::body().color(palette::TEXT).center());
     if ui.button(wid("today.nav_next"), next_r).clicked {
         if week_view {
             st.ui.today_week_offset += 1;
@@ -534,9 +709,29 @@ fn draw_weeks_grid(ui: &mut Ui, st: &mut AppState, r: Rect, days: Option<(&Weeks
             st.ui.today_month_offset += 1;
         }
     }
-    ui.c.text("›", next_r, &TextStyle::body().color(palette::TEXT_DIM).center());
-    let title_st = TextStyle::footnote().weight(Weight::Semibold).color(palette::TEXT).center();
-    ui.c.text(&month_label, Rect::new(prev_r.right(), nav_y, (next_r.x - prev_r.right()).max(0.0), nav_h), &title_st);
+    ui.c.text("›", next_r, &TextStyle::body().color(palette::TEXT).center());
+    ui.c.line(
+        Point::new(nav_pill.center().x, nav_y + 4.0),
+        Point::new(nav_pill.center().x, nav_y + nav_h - 4.0),
+        Color::white(0.14),
+        1.0,
+    );
+
+    let title_st = TextStyle::footnote().weight(Weight::Bold).color(palette::TEXT);
+    ui.c.text(&month_label, Rect::new(r.x, nav_y, (nav_pill.x - r.x - 6.0).max(0.0), nav_h), &title_st);
+
+    // Quick "Today" jump pill when navigated away from the current month/week.
+    let away = if week_view { st.ui.today_week_offset != 0 } else { st.ui.today_month_offset != 0 };
+    if away {
+        let j_r = Rect::new(nav_pill.x - 42.0, nav_y + 1.0, 38.0, nav_h - 2.0);
+        ui.c.fill_rrect(j_r, 5.0, st.accent.with_alpha(0.20));
+        if ui.button(wid("today.jump_today"), j_r).clicked {
+            st.ui.today_month_offset = 0;
+            st.ui.today_week_offset = 0;
+            st.ui.today_pick = Some(today);
+        }
+        ui.c.text("Now", j_r, &TextStyle::caption().weight(Weight::Semibold).color(st.accent).center());
+    }
 
     // Compact Month / Week segmented toggle below the month label.
     let toggle_y = r.y + 22.0;

@@ -143,6 +143,9 @@ pub struct Settings {
     pub notifications: crate::notifications::NotificationSettings,
     /// How Nova talks on the IELTS page (Sopan, Gaul or Ngegas, the default).
     pub ielts_spice: Spice,
+    /// Optional Google Calendar secret iCal (.ics) URL configured by the user.
+    #[serde(default)]
+    pub gcal_ics_url: String,
 }
 
 /// What the AI tab shows and whether it gives heads-up notices.
@@ -295,6 +298,7 @@ impl Default for Settings {
             record: RecordSettings::default(),
             notifications: crate::notifications::NotificationSettings::default(),
             ielts_spice: Spice::default(),
+            gcal_ics_url: String::new(),
         }
     }
 }

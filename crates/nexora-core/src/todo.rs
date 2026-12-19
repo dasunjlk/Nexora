@@ -158,6 +158,12 @@ impl TaskList {
         self.tasks.len() != before
     }
 
+    pub fn mark_notified(&mut self, id: u64) {
+        if let Some(t) = self.tasks.iter_mut().find(|t| t.id == id) {
+            t.notified = true;
+        }
+    }
+
     pub fn clear_done(&mut self) -> usize {
         let before = self.tasks.len();
         self.tasks.retain(|t| !t.done);
