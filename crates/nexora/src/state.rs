@@ -332,6 +332,22 @@ pub struct PageUiState {
     /// The next draw scrolls the list to `today_pick` (or back to today).
     pub today_jump: bool,
     pub today_drawn: f64,
+    /// Calendar view toggle: false = month grid, true = week strip.
+    pub today_week_view: bool,
+    /// Month offset from the current month (0 = current month).
+    pub today_month_offset: i32,
+    /// Week offset from the current week (0 = current week).
+    pub today_week_offset: i32,
+    /// True while the inline '+' task creator is open on the Today tab.
+    pub today_adding: bool,
+    /// Draft task due day (days since Unix epoch).
+    pub today_draft_day: Option<i64>,
+    /// Draft task start time (minutes since midnight; 0 means default 09:00).
+    pub today_draft_start: u16,
+    /// Draft task end time (minutes since midnight; 0 means default 10:00).
+    pub today_draft_end: u16,
+    /// Draft task reminder offset in minutes (None, 10, 30, 60).
+    pub today_draft_notify: Option<u16>,
     /// Smoothly animated lyric scroll position (line index as float).
     pub lyric_pos: f32,
     pub lyric_track: String,
