@@ -29,8 +29,18 @@ pub fn height(st: &AppState) -> f32 {
     GRID_TOP + 3.0 * TILE_H + 2.0 * GAP + PICKER_H + 6.0
 }
 
-/// The whole page: the six tiles over the Project picker.
+/// The whole page: clean coming-soon message while quick controls are refined.
 pub fn draw(ui: &mut Ui, st: &mut AppState, area: Rect) {
+    let _ = st;
+    super::empty_state(
+        ui,
+        area,
+        Icon::Sliders,
+        "Controls is coming soon",
+        "Quick toggles for Wi-Fi, Bluetooth, hotspot, power, and displays are on the way.",
+    );
+    return;
+    #[allow(unreachable_code)]
     let cols = 3usize;
     let w = (area.w - (cols as f32 - 1.0) * GAP) / cols as f32;
     for i in 0..TILES.len() {
