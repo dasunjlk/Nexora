@@ -14,9 +14,11 @@
 name: Website
 
 on:
-  push:
-    branches: [main]
-    paths: ["site/**", "docs/brand/**", "tools/build_site.sh", "tools/creator_links.py", "tools/ci-site-check.sh", "tools/make_update_feed.py", "crates/nexora-core/data/update-keys.txt", ".github/workflows/pages.yml"]
+  # Website deployment is temporarily disconnected while the new site is being prepared.
+  # Re-enable the push trigger below when ready to publish again.
+  # push:
+  #   branches: [main]
+  #   paths: ["site/**", "docs/brand/**", "tools/build_site.sh", "tools/creator_links.py", "tools/ci-site-check.sh", "tools/make_update_feed.py", "crates/nexora-core/data/update-keys.txt", ".github/workflows/pages.yml"]
   workflow_dispatch:
     inputs:
       released:
