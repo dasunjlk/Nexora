@@ -934,7 +934,7 @@ fn keychain_item(_service: &str, _account: Option<&str>) -> Got {
 /// `services::agy` does it). A program that asked for a browser sign-in
 /// answers 401 and is not run again until Refresh (`held`): the reader hears
 /// 401 meanwhile, as if it had run.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 fn run_program(cli: Cli, dirs: &Dirs, held: &mut bool) -> Result<Reply, NetFail> {
     if *held {
         return Ok(Reply { status: 401, body: String::new(), retry_after_s: None });
@@ -946,8 +946,8 @@ fn run_program(cli: Cli, dirs: &Dirs, held: &mut bool) -> Result<Reply, NetFail>
     answer
 }
 
-/// Windows runs no program for the AI tab yet.
-#[cfg(not(target_os = "macos"))]
+/// Other platforms run no program for the AI tab yet.
+#[cfg(not(any(target_os = "macos", windows)))]
 fn run_program(_cli: Cli, _dirs: &Dirs, _held: &mut bool) -> Result<Reply, NetFail> {
     Err(NetFail::Other("no program to run".into()))
 }
