@@ -19,7 +19,8 @@
 
 | Day | Downloads |
 | --- | --: |
-| Today | 7 |
+| Today | 0 |
+| 18 Dec 2026 | 7 |
 | 17 Dec 2026 | 5 |
 | 16 Dec 2026 | 0 |
 | 15 Dec 2026 | 0 |
@@ -48,7 +49,8 @@
 | 22 Nov 2026 | 0 |
 | 21 Nov 2026 | 18 |
 | 20 Nov 2026 | 14 |
-| 19 Nov 2026 | 6 |
+
+Every day since 19 Nov 2026: [downloads.csv](data/downloads.csv).
 
 ## On GitHub
 
@@ -66,4 +68,4 @@
 
 </details>
 
-<sub>Updated 18 Dec 2026, 07:13 UTC by [Download stats](https://github.com/dasunjlk/Nexora/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 19 Dec 2026, 02:40 UTC by [Download stats](https://github.com/dasunjlk/Nexora/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
