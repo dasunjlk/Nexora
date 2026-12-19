@@ -2552,7 +2552,8 @@ impl App {
             }
             AppEvent::Bluetooth { name, connected, battery, audio } => {
                 if self.st.settings.hud_bluetooth {
-                    self.st.show_hud(HudKind::Bluetooth { name, connected, battery, audio }, 2.6);
+                    let secs = if connected { 3.8 } else { 2.6 };
+                    self.st.show_hud(HudKind::Bluetooth { name, connected, battery, audio }, secs);
                 }
             }
             AppEvent::Fullscreen(on) => {
