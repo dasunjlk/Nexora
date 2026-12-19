@@ -28,10 +28,9 @@
 //! The answer format and the guards around `/usage` follow what Orca
 //! (stablyai/orca, MIT) learned reading it; no code taken.
 
-use super::{Ctx, NetFail, Provider, ProviderId, Reply, Step, Trouble, Want};
+use super::{Cli, Ctx, NetFail, Provider, ProviderId, Reach, Reply, Snapshot, Source, Step, Trouble, Want, Window, WindowKind, num, time};
 #[cfg(not(windows))]
-use super::{b64url, mask_email, num, time, Cli, Got, Reach, Snapshot, Source, Window, WindowKind};
-#[cfg(not(windows))]
+use super::{b64url, mask_email, Got};
 use serde_json::Value;
 
 /// The keychain item `agy` keeps its sign-in in.
@@ -42,16 +41,14 @@ const KEYCHAIN_ACCOUNT: &str = "antigravity";
 const BASE64_PREFIX: &str = "go-keyring-base64:";
 
 /// The first `agy` that answers `/usage` itself in print mode.
-#[cfg(not(windows))]
 const MIN_VERSION: [u32; 3] = [1, 1, 11];
 
 /// The shortest gap between two runs of `agy`: its limits move slowly (a
 /// 5-hour and a weekly window), and a run costs about 2 seconds of CPU.
 const GAP_S: u64 = 15 * 60;
 
-#[cfg(not(windows))]
+const FOUR_HOURS_S: u32 = 4 * 3600;
 const FIVE_HOURS_S: u32 = 5 * 3600;
-#[cfg(not(windows))]
 const WEEK_S: u32 = 7 * 86_400;
 
 pub struct Antigravity;
@@ -82,16 +79,11 @@ impl Provider for Antigravity {
     }
 }
 
-/// Windows: nothing is read there yet (`wants` is empty), so a look ends as
-/// it would with no sign-in found, without the reader in nexora.exe.
-#[cfg(windows)]
-fn step(_cx: &Ctx, _replies: &[Result<Reply, NetFail>]) -> Result<Step, Trouble> {
-    Err(Trouble::NotFound)
-}
-
-#[cfg(not(windows))]
 fn step(cx: &Ctx, replies: &[Result<Reply, NetFail>]) -> Result<Step, Trouble> {
+    #[cfg(not(windows))]
     let account = sign_in(cx)?;
+    #[cfg(windows)]
+    let account: Option<String> = None;
     if cx.reach == Reach::Local {
         // The numbers come only from running `agy`.
         return Err(Trouble::NeedsOnline);
@@ -129,7 +121,6 @@ fn sign_in(cx: &Ctx) -> Result<Option<String>, Trouble> {
 }
 
 /// What running `agy` came to: its reply, or why not.
-#[cfg(not(windows))]
 fn ran(r: &Result<Reply, NetFail>) -> Result<&Reply, Trouble> {
     match r {
         Ok(r) if r.status == 200 => Ok(r),
@@ -144,7 +135,6 @@ fn ran(r: &Result<Reply, NetFail>) -> Result<&Reply, Trouble> {
 }
 
 /// `1.4.12` out of `agy --version`'s text.
-#[cfg(not(windows))]
 fn version_of(text: &str) -> Option<[u32; 3]> {
     text.split(|c: char| !(c.is_ascii_digit() || c == '.')).find_map(|word| {
         let mut parts = word.split('.');
@@ -154,7 +144,6 @@ fn version_of(text: &str) -> Option<[u32; 3]> {
 
 /// The limits out of `agy -p /usage --output-format json`: one JSON line
 /// (log lines may come before it).
-#[cfg(not(windows))]
 fn snapshot(stdout: &str, now: i64, account: Option<String>) -> Result<Snapshot, Trouble> {
     let answer = stdout
         .lines()
@@ -180,6 +169,7 @@ fn snapshot(stdout: &str, now: i64, account: Option<String>) -> Result<Snapshot,
             }
             let Some(left) = num(&bucket["remaining_fraction"]) else { continue };
             let (kind, length, what) = match bucket["window"].as_str() {
+                Some("4h") => (WindowKind::Session, Some(FOUR_HOURS_S), "4-hour"),
                 Some("5h") => (WindowKind::Session, Some(FIVE_HOURS_S), "5-hour"),
                 Some("weekly") => (WindowKind::Weekly, Some(WEEK_S), "Weekly"),
                 _ => (WindowKind::Other, None, bucket["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("Limit")),
@@ -290,9 +280,19 @@ mod tests {
     }
 
     #[test]
-    fn windows_has_no_sign_in_to_read_yet() {
+    #[cfg(windows)]
+    fn windows_runs_agy_directly_without_keychain() {
         assert!(Antigravity.wants(&Dirs::sample(Os::Windows)).is_empty());
         let (ran, out) = go(Os::Windows, Got::Missing, Reach::Online, ok(VERSION), ok(USAGE));
+        assert_eq!(ran, [Cli::AgyVersion, Cli::AgyUsage]);
+        assert!(out.is_ok(), "{out:?}");
+    }
+
+    #[test]
+    #[cfg(not(windows))]
+    fn mac_checks_keychain_before_running_agy() {
+        assert!(!Antigravity.wants(&Dirs::sample(Os::Mac)).is_empty());
+        let (ran, out) = go(Os::Mac, Got::Missing, Reach::Online, ok(VERSION), ok(USAGE));
         assert!(ran.is_empty());
         assert_eq!(out, Err(Trouble::NotFound));
     }

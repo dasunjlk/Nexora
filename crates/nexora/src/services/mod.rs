@@ -3,6 +3,7 @@
 
 pub mod addons;
 pub mod adzan;
+pub mod agy;
 pub mod controls;
 pub mod applemusic;
 pub mod applemusic_ui;
