@@ -2552,7 +2552,10 @@ impl App {
             }
             AppEvent::Bluetooth { name, connected, battery, audio } => {
                 if self.st.settings.hud_bluetooth {
-                    let secs = if connected { 3.8 } else { 2.6 };
+                    // Refresh monotonic clock so an idle-gap wake never expires
+                    // the HUD prematurely before its animation finishes.
+                    self.st.now = self.st.now.max(clock::mono());
+                    let secs = if connected { 4.2 } else { 3.0 };
                     self.st.show_hud(HudKind::Bluetooth { name, connected, battery, audio }, secs);
                 }
             }
