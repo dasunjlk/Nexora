@@ -635,10 +635,17 @@ fn head(ui: &mut Ui, st: &AppState, id: ProviderId, snap: Option<&Snapshot>, r: 
 fn draw_part(ui: &mut Ui, st: &AppState, p: &Part, r: Rect, view: Rect, n: u64) -> Option<Does> {
     match p {
         Part::Limit(w) => {
-            let when = w.resets_at.map(|at| if ui.hovered(r) && inside(view, r) { (in_words(at - st.unix), None) } else { resets_words(st, at) });
+            let is_weekly = matches!(w.kind, usage::WindowKind::Weekly | usage::WindowKind::Monthly);
+            let when = w.resets_at.map(|at| {
+                if ui.hovered(r) && inside(view, r) {
+                    (in_words(at - st.unix), None)
+                } else {
+                    resets_words_for(st, at, is_weekly)
+                }
+            });
             let right = match w.count {
                 Some((used, of)) if of > 0 => format!("{} of {}", group(used), group(of)),
-                _ => pct(w.used),
+                _ => format!("{} used", pct(w.used)),
             };
             limit(ui, st, r, &w.label, when, &right, w.used);
             None
@@ -1356,24 +1363,41 @@ fn clock_at(st: &AppState, unix: i64) -> String {
     fmt_clock(&local_of((unix + 30).div_euclid(60) * 60 + offset_s(st)), st.settings.use_24h)
 }
 
-/// When a limit resets, on this computer's clock, as the heads-up notices
-/// say it: "resets 14:20" today, "resets Thu 09:00" this week, "resets Tue
-/// 3 Nov" further on; with a shorter form for a narrow card ("resets Thu",
-/// "resets 3 Nov").
-fn resets_words(st: &AppState, at: i64) -> (String, Option<String>) {
+/// When a limit resets, on this computer's clock:
+/// - Session limits (5-hour / 4-hour): exact time today (`"resets 14:20"`),
+///   or weekday and time if tomorrow.
+/// - Weekly / monthly limits: exact date AND time (`"resets Thu 20 Dec 09:36"`),
+///   with a compact form for narrow cards (`"resets 20 Dec 09:36"`).
+fn resets_words_for(st: &AppState, at: i64, with_date: bool) -> (String, Option<String>) {
     let off = offset_s(st);
     let t = (at + 30).div_euclid(60) * 60 + off;
     let local = local_of(t);
     let days = t.div_euclid(86_400) - (st.unix + off).div_euclid(86_400);
     let clock = fmt_clock(&local, st.settings.use_24h);
+    let mon = MONTH_SHORT[(local.month.clamp(1, 12) - 1) as usize];
+    if with_date {
+        let wd = WEEKDAY_SHORT[local.weekday() as usize % 7];
+        return (
+            format!("resets {wd} {} {mon} {clock}", local.day),
+            Some(format!("resets {} {mon} {clock}", local.day)),
+        );
+    }
     match days {
         d if d <= 0 => (format!("resets {clock}"), None),
         1..=6 => {
             let wd = WEEKDAY_SHORT[local.weekday() as usize % 7];
             (format!("resets {wd} {clock}"), Some(format!("resets {wd}")))
         }
-        _ => (format!("resets {}", fmt_date_short(&local)), Some(format!("resets {} {}", local.day, MONTH_SHORT[(local.month.clamp(1, 12) - 1) as usize]))),
+        _ => (
+            format!("resets {} {clock}", fmt_date_short(&local)),
+            Some(format!("resets {} {mon} {clock}", local.day)),
+        ),
     }
+}
+
+#[cfg(test)]
+fn resets_words(st: &AppState, at: i64) -> (String, Option<String>) {
+    resets_words_for(st, at, false)
 }
 
 /// "in 40 min", "in 2 h 10 min", "in 3 days".
@@ -1751,7 +1775,8 @@ mod tests {
         // 12:00 in Jakarta now: 14:20 today, Thursday 09:00, a week on.
         assert_eq!(resets_words(&st, st.unix + 2 * 3600 + 20 * 60), ("resets 14:20".into(), None));
         assert_eq!(resets_words(&st, st.unix + 45 * 3600), ("resets Thu 09:00".into(), Some("resets Thu".into())));
-        assert_eq!(resets_words(&st, st.unix + 8 * 86_400).1, Some("resets 4 Nov".into()));
+        assert_eq!(resets_words(&st, st.unix + 8 * 86_400).1, Some("resets 4 Nov 12:00".into()));
+        assert_eq!(resets_words_for(&st, st.unix + 45 * 3600, true), ("resets Thu 29 Oct 09:00".into(), Some("resets 29 Oct 09:00".into())));
         assert_eq!(in_words(2 * 3600 + 10 * 60), "in 2 h 10 min");
         assert_eq!(in_words(40 * 60 - 5), "in 40 min");
         assert_eq!(in_words(3 * 86_400 + 3600), "in 3 days");
