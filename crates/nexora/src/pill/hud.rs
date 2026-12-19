@@ -51,6 +51,11 @@ const CLUSTER_W: f32 = PCT_SLOT + PCT_GAP + BATTERY_GLYPH_W;
 /// Bluetooth's disc sits in the left end, 6 from the edge like the music pill's art (spec 6.4).
 const DISC: f32 = 20.0;
 const DISC_GLYPH: f32 = 12.0;
+/// Duration of the Bluetooth connect intro animation; after this no more frames are requested.
+const BT_ANIM_S: f64 = 1.0;
+/// Circular battery ring drawn on Bluetooth connects (Apple AirPods style).
+const BT_RING: f32 = 16.0;
+const BT_RING_STROKE: f32 = 2.0;
 /// "Sound Buds  Connected": two spaces' worth between the name and the state, as the music peek's title and artist.
 const SEP: f32 = 7.0;
 /// The least room kept between the left group and the battery.
@@ -176,28 +181,72 @@ fn power(ui: &mut Ui, body: Rect, icon: Icon, color: Color, label: &str, percent
 
 /// The device's glyph in a disc (the accent while connected), its name and
 /// whether it came or went on one line, and its battery when it reports one.
+/// On connect, plays a short Apple-style intro: spring disc pop-in, expanding
+/// pulse halo, slight text slide-in, and a circular battery ring sweep.
 fn bluetooth(ui: &mut Ui, st: &AppState, body: Rect, name: &str, connected: bool, battery: Option<u8>, audio: bool) {
+    let elapsed = if connected && st.ui.hud_started > 0.0 { (ui.now - st.ui.hud_started).max(0.0) } else { BT_ANIM_S };
+    let animating = connected && elapsed < BT_ANIM_S;
+    if animating {
+        ui.request_anim();
+    }
     let cy = body.center().y;
     let c = Point::new(body.x + body.h / 2.0, cy);
     let (disc, glyph) = if connected { (st.accent, ink_on(st.accent)) } else { (Color::white(0.16), palette::TEXT) };
-    ui.c.fill_circle(c, DISC / 2.0, disc);
-    ui.c.icon(if audio { Icon::Headphones } else { Icon::Bluetooth }, Rect::from_center(c, DISC_GLYPH, DISC_GLYPH), glyph);
+
+    // Expanding pulse halo around the disc (0.0..0.95 s).
+    if connected && elapsed < 0.95 {
+        let p = (elapsed / 0.95) as f32;
+        let eased = 1.0 - (1.0 - p).powi(3);
+        let r = DISC / 2.0 + 7.0 * eased;
+        let alpha = (1.0 - p) * 0.55;
+        ui.c.stroke_circle(c, r, st.accent.with_alpha(alpha), 1.5);
+    }
+
+    // Spring pop-in for the device disc (0.0..0.45 s).
+    let scale = if connected && elapsed < 0.45 {
+        let t = (elapsed / 0.45) as f32;
+        1.0 - (1.0 - t).powi(2) * (0.45 - 0.55 * (t * std::f32::consts::PI).sin())
+    } else {
+        1.0
+    };
+    let scale = scale.clamp(0.55, 1.12);
+    ui.c.fill_circle(c, (DISC / 2.0) * scale, disc);
+    let g = DISC_GLYPH * scale;
+    ui.c.icon(if audio { Icon::Headphones } else { Icon::Bluetooth }, Rect::from_center(c, g, g), glyph);
+
+    // Subtle horizontal slide-and-fade reveal for text (0.0..0.35 s).
+    let text_t = if connected && elapsed < 0.35 {
+        let t = (elapsed / 0.35) as f32;
+        1.0 - (1.0 - t).powi(3)
+    } else {
+        1.0
+    };
+    let slide = (1.0 - text_t) * 6.0;
+    let prev_alpha = ui.c.alpha();
+    ui.c.set_alpha(prev_alpha * text_t);
 
     let (name_st, state_st) = (label_style(), TextStyle::body().color(palette::TEXT_DIM));
     let state = if connected { "Connected" } else { "Disconnected" };
     let sw = ui.c.measure(state, &state_st, 400.0).0;
     let nw = ui.c.measure(name, &name_st, 10_000.0).0;
-    let x = body.x + TEXT_X;
+    let x = body.x + TEXT_X + slide;
     // Rooms are taken at the pill's own width (see `power`): a long name
     // gives way, the state stays whole.
     let full = body.w.max(bluetooth_w(st));
     match battery {
         // The battery holds the right end; the state follows the name.
         Some(b) => {
-            battery_cluster(ui, body.right() - BATTERY_INSET, cy, b, false);
+            if connected {
+                let sweep_t = ((elapsed - 0.12) / 0.70).clamp(0.0, 1.0) as f32;
+                let sweep = 1.0 - (1.0 - sweep_t).powi(3);
+                battery_ring(ui, body.right() - BATTERY_INSET, cy, b, sweep);
+            } else {
+                battery_cluster(ui, body.right() - BATTERY_INSET, cy, b, false);
+            }
             let pw = ui.c.measure(&format!("{b}%"), &value_style(), 100.0).0;
             let sep = if nw > 0.0 { SEP } else { 0.0 };
-            let room = full - TEXT_X - (BATTERY_INSET + BATTERY_GLYPH_W + PCT_GAP + pw + MID_GAP) - sep - sw;
+            let badge_w = if connected { BT_RING } else { BATTERY_GLYPH_W };
+            let room = full - TEXT_X - (BATTERY_INSET + badge_w + PCT_GAP + pw + MID_GAP) - sep - sw;
             let name_w = text_upto(ui, name, nw, x, body, room, &name_st);
             ui.c.text(state, Rect::new(x + name_w + sep, body.y, sw + 2.0, body.h), &state_st);
         }
@@ -205,10 +254,33 @@ fn bluetooth(ui: &mut Ui, st: &AppState, body: Rect, name: &str, connected: bool
         // width only moves the room in the middle, as on the resting pill.
         None => {
             let right = body.right() - BATTERY_INSET;
-            ui.c.text(state, Rect::new(right - sw - 2.0, body.y, sw + 2.0, body.h), &state_st.right());
+            ui.c.text(state, Rect::new(right - sw - 2.0 + slide, body.y, sw + 2.0, body.h), &state_st.right());
             text_upto(ui, name, nw, x, body, full - TEXT_X - BATTERY_INSET - sw - SEP, &name_st);
         }
     }
+    ui.c.set_alpha(prev_alpha);
+}
+
+/// Apple-style circular battery gauge for Bluetooth connects: percentage on
+/// the left and an animated progress ring on the right.
+fn battery_ring(ui: &mut Ui, right: f32, cy: f32, percent: u8, sweep: f32) {
+    let r = (BT_RING - BT_RING_STROKE) / 2.0;
+    let c = Point::new(right - BT_RING / 2.0, cy);
+    let color = if percent <= 10 {
+        palette::RED
+    } else if percent <= 20 {
+        palette::ORANGE
+    } else {
+        palette::GREEN
+    };
+    ui.c.stroke_circle(c, r, Color::white(0.20), BT_RING_STROKE);
+    let frac = (percent as f32 / 100.0).clamp(0.0, 1.0) * sweep.clamp(0.0, 1.0);
+    if frac > 0.01 {
+        ui.c.arc(c, r, 0.0, frac, color, BT_RING_STROKE);
+    }
+    let tr = right - BT_RING - PCT_GAP;
+    let bw = PCT_SLOT + 12.0;
+    ui.c.text(&format!("{percent}%"), Rect::new(tr - bw, cy - 10.0, bw, 20.0), &value_style().right());
 }
 
 /// `s`, `w` wide as measured, at `x` in at most `room`: whole when it fits,

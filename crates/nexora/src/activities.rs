@@ -894,13 +894,38 @@ fn draw_hud(ui: &mut Ui, st: &mut AppState, body: Rect) {
             battery_badge(ui, body.right() - HUD_PAD, cy, percent, palette::RED);
         }
         HudKind::Bluetooth { name, connected, battery, audio } => {
+            let elapsed = if connected && st.ui.hud_started > 0.0 { (ui.now - st.ui.hud_started).max(0.0) } else { 1.0 };
+            if connected && elapsed < 1.0 {
+                ui.request_anim();
+            }
             let c = Point::new(body.x + 30.0, cy);
-            ui.c.fill_circle(c, 15.0, if connected { palette::BLUE } else { Color::white(0.16) });
+            if connected && elapsed < 0.95 {
+                let p = (elapsed / 0.95) as f32;
+                let eased = 1.0 - (1.0 - p).powi(3);
+                ui.c.stroke_circle(c, 15.0 + 7.0 * eased, palette::BLUE.with_alpha((1.0 - p) * 0.5), 1.5);
+            }
+            let scale = if connected && elapsed < 0.45 {
+                let t = (elapsed / 0.45) as f32;
+                (1.0 - (1.0 - t).powi(2) * (0.45 - 0.55 * (t * std::f32::consts::PI).sin())).clamp(0.55, 1.12)
+            } else {
+                1.0
+            };
+            ui.c.fill_circle(c, 15.0 * scale, if connected { palette::BLUE } else { Color::white(0.16) });
             let glyph = if connected { palette::ON_ACCENT } else { palette::TEXT };
-            ui.c.icon(if audio { Icon::Headphones } else { Icon::Bluetooth }, Rect::from_center(c, 17.0, 17.0), glyph);
+            let g = 17.0 * scale;
+            ui.c.icon(if audio { Icon::Headphones } else { Icon::Bluetooth }, Rect::from_center(c, g, g), glyph);
             let text_x = body.x + 54.0;
             let text_right = match battery {
-                Some(b) => battery_badge(ui, body.right() - HUD_PAD, cy, b, if b <= 20 { palette::RED } else { palette::GREEN }) - 12.0,
+                Some(b) => {
+                    let bcolor = if b <= 10 {
+                        palette::RED
+                    } else if b <= 20 {
+                        palette::ORANGE
+                    } else {
+                        palette::GREEN
+                    };
+                    battery_badge(ui, body.right() - HUD_PAD, cy, b, bcolor) - 12.0
+                }
                 None => body.right() - HUD_PAD,
             };
             let tw = text_right - text_x;
