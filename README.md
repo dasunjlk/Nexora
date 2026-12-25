@@ -2,7 +2,7 @@
 
 <h1 align="center">76 downloads</h1>
 
-<p align="center">of Nexora for Windows, from GitHub since 18 Nov 2026<br>Latest release, 0.1.31: <b>4</b> · Last 7 days: <b>33</b> · <b>0</b> stars on GitHub</p>
+<p align="center">of Nexora for Windows, from GitHub since 18 Nov 2026<br>Latest release, 0.1.31: <b>4</b> · Last 7 days: <b>26</b> · <b>0</b> stars on GitHub</p>
 
 <p align="center"><img src="downloads.svg" width="820" alt="Bar chart of downloads per release: 0.1.31 4, 0.1.3 12, 0.1.2 13, 0.1.1 21, 0.1.0 26; and per day, for the last 30 days"></p>
 
@@ -22,6 +22,7 @@
 | Day | Downloads |
 | --- | --: |
 | Today | 0 |
+| 24 Dec 2026 | 0 |
 | 23 Dec 2026 | 0 |
 | 22 Dec 2026 | 0 |
 | 21 Dec 2026 | 0 |
@@ -50,7 +51,6 @@
 | 28 Nov 2026 | 0 |
 | 27 Nov 2026 | 0 |
 | 26 Nov 2026 | 0 |
-| 25 Nov 2026 | 0 |
 
 Every day since 19 Nov 2026: [downloads.csv](data/downloads.csv).
 
@@ -70,4 +70,4 @@ Every day since 19 Nov 2026: [downloads.csv](data/downloads.csv).
 
 </details>
 
-<sub>Updated 24 Dec 2026, 03:42 UTC by [Download stats](https://github.com/dasunjlk/Nexora/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
+<sub>Updated 25 Dec 2026, 03:23 UTC by [Download stats](https://github.com/dasunjlk/Nexora/actions/workflows/metrics.yml), every hour · Data: [downloads](data/downloads.csv), [CI downloads](data/ci-downloads.csv), [stars](data/repo.csv), [summary.json](summary.json)</sub>
