@@ -52,11 +52,11 @@ use nexora_core::settings::Settings;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 
 pub struct Services {
-    /// The Controls tab's service: created at start, asleep until its page opens.
-    controls: Option<controls::ControlsService>,
+    /// Started the first time the Controls page opens ([`Services::set_controls_watch`]).
+    controls: std::cell::OnceCell<controls::ControlsService>,
     media: Option<media::MediaService>,
     lyrics: Option<lyrics::LyricsService>,
-    _audio: Option<audio::AudioService>,
+    audio: Option<audio::AudioService>,
     _bluetooth: Option<bluetooth::BluetoothService>,
     fullscreen: Option<fullscreen::FullscreenWatcher>,
     nexora: Option<nexora::NexoraService>,
@@ -108,8 +108,7 @@ impl Services {
             .map(|a| a.id)
             .collect();
         let addons = started("add-ons", addons::AddonService::start(sink.clone(), on));
-        let controls = Some(controls::ControlsService::start(sink.clone()));
-        Self { controls, media, lyrics, _audio: audio, _bluetooth: bluetooth, fullscreen, nexora, pairdrop, addons, stocks: std::cell::OnceCell::new(), usage: std::cell::OnceCell::new(), downloader: std::cell::OnceCell::new(), sink: sink.clone() }
+        Self { controls: std::cell::OnceCell::new(), media, lyrics, audio, _bluetooth: bluetooth, fullscreen, nexora, pairdrop, addons, stocks: std::cell::OnceCell::new(), usage: std::cell::OnceCell::new(), downloader: std::cell::OnceCell::new(), sink: sink.clone() }
     }
 
     pub fn stop(self, _helper: HWND) {
@@ -197,19 +196,41 @@ impl Services {
         }
     }
 
-    /// The Controls page came or went: its service refreshes while it's on
-    /// and sleeps otherwise.
-    pub fn set_controls_watch(&self, open: bool) {
-        if let Some(c) = self.controls.as_ref() {
-            c.set_open(open);
+    /// Set master output volume (0.0..=1.0) on the existing audio service.
+    pub fn set_volume(&self, level: f32) {
+        if let Some(a) = &self.audio {
+            a.set_volume(level);
         }
     }
 
-    /// A tile tap from the Controls page.
-    pub fn controls_cmd(&self, c: nexora_core::controls::ControlsCmd) {
-        if let Some(controls) = self.controls.as_ref() {
-            controls.cmd(c);
+    /// Toggle master output mute on the existing audio service.
+    pub fn toggle_mute(&self) {
+        if let Some(a) = &self.audio {
+            a.toggle_mute();
         }
+    }
+
+    /// The Controls page came or went: its thread starts on first open and
+    /// sleeps whenever the page is hidden, collapsed, locked or display off.
+    pub fn set_controls_watch(&self, open: bool) {
+        if !open && self.controls.get().is_none() {
+            return;
+        }
+        let c = self.controls.get_or_init(|| controls::ControlsService::start(self.sink.clone()));
+        c.set_open(open);
+    }
+
+    /// Update whether Windows is currently running on battery (for power mode).
+    pub fn set_controls_on_battery(&self, on_battery: bool) {
+        if let Some(c) = self.controls.get() {
+            c.set_on_battery(on_battery);
+        }
+    }
+
+    /// A tile tap or slider command from the Controls page.
+    pub fn controls_cmd(&self, c: nexora_core::controls::ControlsCmd) {
+        let controls = self.controls.get_or_init(|| controls::ControlsService::start(self.sink.clone()));
+        controls.cmd(c);
     }
 
     /// What the AI tab and its heads-up notices want (`App::set_usage_watch`).

@@ -10,8 +10,9 @@
 //! file-system paths, and `http`/`https` URLs. Anything else (`ms-settings:`,
 //! `javascript:`, `shell:`, relative names that would be searched on `PATH`)
 //! is logged and refused. Fixed exceptions: Settings > Apps > Startup
-//! ([`open_startup_settings`]) and Settings > Privacy > Notifications
-//! ([`open_notification_settings`]), constant URIs; Nexora Recorder's
+//! ([`open_startup_settings`]), Settings > Privacy > Notifications
+//! ([`open_notification_settings`]), and the Controls tab's fixed Windows
+//! Settings pages ([`open_windows_settings`]), constant URIs; Nexora Recorder's
 //! own action links ([`open_recorder_link`]): its fixed scheme and one
 //! percent-encoded value, as `nexora_core::recorder` builds them; and an app
 //! by its AppUserModelID in the Apps folder ([`open_app`]), the characters
@@ -96,6 +97,20 @@ pub fn open_notification_settings() {
         let r = unsafe { ShellExecuteW(None, w!("open"), w!("ms-settings:privacy-notifications"), None, None, SW_SHOWNORMAL) };
         if (r.0 as isize) <= 32 {
             crate::pwarn!("open failed ({}): ms-settings:privacy-notifications", r.0 as isize);
+        }
+    });
+}
+
+/// Open one of the Controls tab's fixed Windows Settings pages
+/// (asynchronously). Only constant `ms-settings:` URIs from [`SettingsTarget`]
+/// reach the shell; arbitrary URIs stay refused by [`classify`].
+pub fn open_windows_settings(target: nexora_core::controls::SettingsTarget) {
+    let uri = target.uri();
+    run("open", move || {
+        let t = HSTRING::from(uri);
+        let r = unsafe { ShellExecuteW(None, w!("open"), &t, None, None, SW_SHOWNORMAL) };
+        if (r.0 as isize) <= 32 {
+            crate::pwarn!("open failed ({}): {uri}", r.0 as isize);
         }
     });
 }

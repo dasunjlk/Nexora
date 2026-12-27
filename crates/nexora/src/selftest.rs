@@ -3888,15 +3888,24 @@ impl SelfTest {
         }
         if scene == Scene::Page(PageKind::Controls) {
             st.controls = nexora_core::controls::ControlsState {
+                ready: true,
                 wifi: Some(true),
+                wifi_ssid: Some("Studio Wi-Fi".into()),
                 bluetooth: Some(true),
                 hotspot: Some(false),
                 hotspot_clients: 0,
+                hotspot_busy: false,
                 power: nexora_core::controls::PowerMode::Balanced,
                 project: nexora_core::controls::ProjectMode::Extend,
                 displays: 2,
+                available_displays: 2,
+                brightness: Some(72),
+                mic_muted: Some(false),
                 airplane: Some(false),
+                status: None,
             };
+            st.volume = crate::state::VolumeState { level: 0.64, muted: false, known: true };
+            st.power = crate::state::PowerState { has_battery: true, percent: 84, charging: true, on_ac: true, saver: false };
         }
         if scene.pro() {
             st.nexora.link = NexoraLink::Connected { account: "a•••@example.com".into() };

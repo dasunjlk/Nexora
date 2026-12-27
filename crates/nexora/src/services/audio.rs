@@ -50,6 +50,18 @@ impl AudioService {
             .map_err(|e| windows::core::Error::new(E_FAIL, format!("audio thread: {e}")))?;
         Ok(Self { tx, done, thread: Some(thread) })
     }
+
+    /// Set the default output endpoint's master volume (0.0..=1.0).
+    /// Setting a level above 0 unmutes the endpoint, matching Windows' mixer.
+    pub fn set_volume(&self, level: f32) {
+        let level = if level.is_finite() { level.clamp(0.0, 1.0) } else { return };
+        let _ = self.tx.send(Msg::SetVolume(level));
+    }
+
+    /// Toggle mute on the default output endpoint.
+    pub fn toggle_mute(&self) {
+        let _ = self.tx.send(Msg::ToggleMute);
+    }
 }
 
 impl Drop for AudioService {
@@ -69,6 +81,10 @@ impl Drop for AudioService {
 enum Msg {
     /// The default render endpoint (console or multimedia role) changed.
     DefaultChanged,
+    /// Set master volume scalar (0.0..=1.0).
+    SetVolume(f32),
+    /// Toggle mute on the default render endpoint.
+    ToggleMute,
     Shutdown,
 }
 
@@ -260,6 +276,43 @@ fn worker(sink: EventSink, rx: Receiver<Msg>, client_tx: Sender<Msg>) {
                 }
                 binding = rebind(&enumerator, &gate, binding);
             }
+            Msg::SetVolume(mut level) => {
+                // Coalesce queued slider drags so we jump straight to the latest level.
+                let mut pending_toggle = false;
+                let mut rebind_needed = false;
+                let mut shutdown = false;
+                while let Ok(m) = rx.try_recv() {
+                    match m {
+                        Msg::SetVolume(next) => level = next,
+                        Msg::ToggleMute => {
+                            pending_toggle = true;
+                            break;
+                        }
+                        Msg::DefaultChanged => rebind_needed = true,
+                        Msg::Shutdown => {
+                            shutdown = true;
+                            break;
+                        }
+                    }
+                }
+                if shutdown {
+                    break;
+                }
+                if rebind_needed {
+                    binding = rebind(&enumerator, &gate, binding);
+                }
+                if let Some(b) = &binding {
+                    apply_volume(b, level);
+                    if pending_toggle {
+                        apply_toggle_mute(b);
+                    }
+                }
+            }
+            Msg::ToggleMute => {
+                if let Some(b) = &binding {
+                    apply_toggle_mute(b);
+                }
+            }
         }
     }
 
@@ -324,6 +377,30 @@ fn bind(device: &IMMDevice, id: String, gate: &Arc<Gate>, generation: u32) -> Re
     let callback: IAudioEndpointVolumeCallback = VolumeCallback { gate: Arc::clone(gate), generation }.into();
     unsafe { volume.RegisterControlChangeNotify(&callback)? };
     Ok(Binding { id, volume, callback })
+}
+
+fn apply_volume(b: &Binding, level: f32) {
+    let clamped = level.clamp(0.0, 1.0);
+    if let Err(e) = unsafe { b.volume.SetMasterVolumeLevelScalar(clamped, std::ptr::null()) } {
+        crate::pwarn!("audio: setting volume failed ({e})");
+        return;
+    }
+    if clamped > 0.0 && unsafe { b.volume.GetMute() }.map(|m| m.as_bool()).unwrap_or(false) {
+        if let Err(e) = unsafe { b.volume.SetMute(false, std::ptr::null()) } {
+            crate::pwarn!("audio: unmuting failed ({e})");
+        }
+    }
+}
+
+fn apply_toggle_mute(b: &Binding) {
+    match unsafe { b.volume.GetMute() } {
+        Ok(muted) => {
+            if let Err(e) = unsafe { b.volume.SetMute(!muted.as_bool(), std::ptr::null()) } {
+                crate::pwarn!("audio: toggling mute failed ({e})");
+            }
+        }
+        Err(e) => crate::pwarn!("audio: reading mute failed ({e})"),
+    }
 }
 
 /// The endpoint id string ("" if it cannot be read).
