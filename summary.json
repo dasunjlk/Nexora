@@ -1,6 +1,6 @@
 {
   "repo": "dasunjlk/Nexora",
-  "checked_at": "2026-12-26T03:22:58Z",
+  "checked_at": "2026-12-27T00:04:51Z",
   "since": "2026-11-18",
   "downloads": 76,
   "github_count": 76,
@@ -234,6 +234,10 @@
     },
     {
       "date": "2026-12-26",
+      "downloads": 0
+    },
+    {
+      "date": "2026-12-27",
       "downloads": 0
     }
   ]
