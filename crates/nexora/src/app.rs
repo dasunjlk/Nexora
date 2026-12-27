@@ -769,9 +769,7 @@ impl App {
         services::power::register(self.helper);
         if !fake {
             self.services = Some(Services::start(&self.sink, self.hwnd, self.helper, &self.st.settings, self.nexora_activity()));
-            if let Some(s) = self.services.as_ref() {
-                s.set_controls_watch(self.st.page == PageKind::Controls);
-            }
+            self.set_controls_watch();
             self.sync_top_watch();
             self.st.paired = self.services.as_ref().map(|s| paired_phones(s.pairs())).unwrap_or_default();
             self.sync_pair_offer();
@@ -1480,6 +1478,7 @@ impl App {
                 self.tell_sysmon_rest();
                 self.set_stocks_watch();
                 self.set_usage_watch();
+                self.set_controls_watch();
                 self.update_due();
                 self.request_frame();
                 Some(LRESULT(1))
@@ -1494,6 +1493,7 @@ impl App {
                 self.tell_sysmon_rest();
                 self.set_stocks_watch();
                 self.set_usage_watch();
+                self.set_controls_watch();
                 self.update_due();
                 self.request_frame();
                 Some(LRESULT(0))
@@ -1998,6 +1998,18 @@ impl App {
         self.stocks_open = open;
         if let Some(s) = self.services.as_ref() {
             s.stocks_watch(pages::stocks::watch(&self.st, open));
+        }
+    }
+
+    /// The Controls page reads radios, hotspot, power mode, displays, brightness
+    /// and mic mute only while it is open on screen and someone is at the PC.
+    /// Its worker thread starts on first open (`services/mod.rs`).
+    fn set_controls_watch(&mut self) {
+        let open = self.expanded && self.st.page == PageKind::Controls && !self.locked && !self.display_off && self.selftest.is_none();
+        let on_battery = self.st.power.has_battery && !self.st.power.on_ac;
+        if let Some(s) = self.services.as_ref() {
+            s.set_controls_on_battery(on_battery);
+            s.set_controls_watch(open);
         }
     }
 
@@ -2535,13 +2547,17 @@ impl App {
             AppEvent::Volume { level, muted } => {
                 let first = !self.st.volume.known;
                 self.st.volume = crate::state::VolumeState { level, muted, known: true };
-                if !first && self.st.settings.hud_volume {
+                let on_controls = self.expanded && self.st.page == PageKind::Controls;
+                if !first && !on_controls && self.st.settings.hud_volume {
                     self.st.show_hud(HudKind::Volume { level, muted }, 1.6);
                 }
             }
             AppEvent::Power(p) => {
                 let old = self.st.power;
                 self.st.power = p;
+                if p.on_ac != old.on_ac || p.has_battery != old.has_battery {
+                    self.set_controls_watch();
+                }
                 if self.st.settings.hud_power && p.has_battery {
                     if p.on_ac != old.on_ac {
                         self.st.show_hud(HudKind::Charging { percent: p.percent, plugged: p.on_ac }, 2.2);
@@ -2789,10 +2805,8 @@ impl App {
                 self.notify_cmd(NotifyCmd::Check);
             }
         }
-        // The Controls page came or went: its service lives only while it's on.
-        if let Some(s) = self.services.as_ref() {
-            s.set_controls_watch(self.st.page == PageKind::Controls);
-        }
+        // The Controls page came or went: its service runs only while visible.
+        self.set_controls_watch();
         self.request_frame();
     }
 
@@ -2819,6 +2833,7 @@ impl App {
             }
             self.set_stats(false);
             self.set_sysmon(false);
+            self.set_controls_watch();
             // Nova arrives in his tab again at the next opening.
             self.st.ui.nova_tab = None;
             // Sums shown in the Nexora tab hide again, and it opens on Today next time.
@@ -4771,6 +4786,7 @@ impl App {
             }
             self.set_stats(p == PageKind::Today && self.expanded);
             self.set_sysmon(p == PageKind::System && self.expanded);
+            self.set_controls_watch();
             if self.text_focus {
                 self.blur_text();
             }
@@ -4788,11 +4804,31 @@ impl App {
         let cmds = std::mem::take(&mut self.st.cmds);
         for c in cmds {
             match c {
-                Command::Controls(cmd) => {
-                    if let Some(s) = self.services.as_ref() {
-                        s.controls_cmd(cmd);
+                Command::Controls(cmd) => match cmd {
+                    nexora_core::controls::ControlsCmd::SetVolume(level) => {
+                        let clamped = level.clamp(0.0, 1.0);
+                        self.st.volume.level = clamped;
+                        if clamped > 0.0 {
+                            self.st.volume.muted = false;
+                        }
+                        if let Some(s) = self.services.as_ref() {
+                            s.set_volume(clamped);
+                        }
                     }
-                }
+                    nexora_core::controls::ControlsCmd::ToggleMute => {
+                        if let Some(s) = self.services.as_ref() {
+                            s.toggle_mute();
+                        }
+                    }
+                    nexora_core::controls::ControlsCmd::OpenSettings(target) => {
+                        shell::open_windows_settings(target);
+                    }
+                    other => {
+                        if let Some(s) = self.services.as_ref() {
+                            s.controls_cmd(other);
+                        }
+                    }
+                },
                 Command::Media(m) => {
                     if let Some(s) = self.services.as_ref() {
                         s.media_cmd(m.clone());
