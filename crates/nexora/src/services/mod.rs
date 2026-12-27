@@ -56,7 +56,7 @@ pub struct Services {
     controls: Option<controls::ControlsService>,
     media: Option<media::MediaService>,
     lyrics: Option<lyrics::LyricsService>,
-    _audio: Option<audio::AudioService>,
+    audio: Option<audio::AudioService>,
     _bluetooth: Option<bluetooth::BluetoothService>,
     fullscreen: Option<fullscreen::FullscreenWatcher>,
     nexora: Option<nexora::NexoraService>,
@@ -109,7 +109,7 @@ impl Services {
             .collect();
         let addons = started("add-ons", addons::AddonService::start(sink.clone(), on));
         let controls = Some(controls::ControlsService::start(sink.clone()));
-        Self { controls, media, lyrics, _audio: audio, _bluetooth: bluetooth, fullscreen, nexora, pairdrop, addons, stocks: std::cell::OnceCell::new(), usage: std::cell::OnceCell::new(), downloader: std::cell::OnceCell::new(), sink: sink.clone() }
+        Self { controls, media, lyrics, audio, _bluetooth: bluetooth, fullscreen, nexora, pairdrop, addons, stocks: std::cell::OnceCell::new(), usage: std::cell::OnceCell::new(), downloader: std::cell::OnceCell::new(), sink: sink.clone() }
     }
 
     pub fn stop(self, _helper: HWND) {
@@ -194,6 +194,20 @@ impl Services {
     pub fn nexora_activity(&self, a: nexora::Activity) {
         if let Some(o) = &self.nexora {
             o.set_activity(a);
+        }
+    }
+
+    /// Set master output volume (0.0..=1.0) on the existing audio service.
+    pub fn set_volume(&self, level: f32) {
+        if let Some(a) = &self.audio {
+            a.set_volume(level);
+        }
+    }
+
+    /// Toggle master output mute on the existing audio service.
+    pub fn toggle_mute(&self) {
+        if let Some(a) = &self.audio {
+            a.toggle_mute();
         }
     }
 
