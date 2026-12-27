@@ -31,7 +31,7 @@ const SPLIT_W: f32 = 22.0;
 
 const PROJECT_Y: f32 = 2.0 * TILE_H + GAP + 10.0; // 130
 const PROJECT_H: f32 = 28.0;
-const PROJECT_LABEL_W: f32 = 54.0;
+const PROJECT_LABEL_W: f32 = 48.0;
 
 const SLIDERS_Y: f32 = PROJECT_Y + PROJECT_H + 10.0; // 168
 const SLIDER_ROW_H: f32 = 22.0;
@@ -431,11 +431,11 @@ fn draw_slider(ui: &mut Ui, id: u64, r: Rect, value: f32, fill: Color, enabled: 
 
 fn draw_footer(ui: &mut Ui, st: &mut AppState, row: Rect, card: Option<(Rect, f32)>) {
     // Right side: fixed Windows Settings shortcuts + gear button.
-    let gear_d = FOOTER_H;
-    let gear_r = Rect::new(row.right() - gear_d, row.y, gear_d, gear_d);
-    let mut rx = gear_r.x - 6.0;
+    let gear_d = FOOTER_H - 2.0;
+    let gear_r = Rect::new(row.right() - gear_d, row.y + 1.0, gear_d, gear_d);
+    let mut rx = gear_r.x - 5.0;
 
-    let show_labels = row.w >= 470.0;
+    let show_labels = row.w >= 490.0;
     let links: [(SettingsTarget, &str, Icon); 4] = [
         (SettingsTarget::Display, "Display", Icon::Screen),
         (SettingsTarget::Sound, "Sound", Icon::Volume),
@@ -446,7 +446,7 @@ fn draw_footer(ui: &mut Ui, st: &mut AppState, row: Rect, card: Option<(Rect, f3
     for (i, (target, label, icon)) in links.iter().enumerate() {
         let w = if show_labels {
             let tw = ui.c.measure(label, &TextStyle::footnote().weight(Weight::Semibold), 120.0).0;
-            (tw + 28.0).ceil()
+            (tw + 35.0).ceil()
         } else {
             FOOTER_H
         };
@@ -463,14 +463,14 @@ fn draw_footer(ui: &mut Ui, st: &mut AppState, row: Rect, card: Option<(Rect, f3
         let fg = if resp.hovered { palette::TEXT } else { palette::TEXT_DIM };
         if show_labels {
             ui.c.icon(*icon, Rect::new(r.x + 8.0, r.center().y - 6.0, 12.0, 12.0), fg);
-            ui.c.text(label, Rect::new(r.x + 23.0, r.y, (r.w - 30.0).max(0.0), r.h), &TextStyle::footnote().weight(Weight::Semibold).color(fg));
+            ui.c.text(label, Rect::new(r.x + 24.0, r.y, (r.w - 32.0).max(0.0), r.h), &TextStyle::footnote().weight(Weight::Semibold).color(fg));
         } else {
             ui.c.icon(*icon, Rect::from_center(r.center(), 13.0, 13.0), fg);
         }
         if resp.clicked {
             st.cmd(Command::Controls(ControlsCmd::OpenSettings(*target)));
         }
-        rx = r.x - 6.0;
+        rx = r.x - 5.0;
     }
 
     // Windows Settings gear button on far right.
