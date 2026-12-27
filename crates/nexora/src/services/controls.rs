@@ -812,9 +812,6 @@ fn variant_to_u8(obj: &windows::Win32::System::Wmi::IWbemClassObject, name: &str
     let mut v = VARIANT::default();
     let prop = HSTRING::from(name);
     unsafe { obj.Get(&prop, 0, &mut v, None, None) }.ok()?;
-    if let Ok(b) = u8::try_from(&v) {
-        return Some(b.min(100));
-    }
     if let Ok(n) = u32::try_from(&v) {
         return Some(n.min(100) as u8);
     }
